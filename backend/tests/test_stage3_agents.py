@@ -700,3 +700,197 @@ def test_friendly_quota_message_hides_internal_exception_class_and_ui_updates():
     assert "Load last saved run" not in header_src
     assert "Retry with AI" in agent_ctl_src
     assert "Load last saved run" in agent_ctl_src
+
+
+def test_lock_released_after_exception_and_unknown_scenario():
+    import app.agents.pipeline as pipeline_mod
+    from app.engines.scenario_service import ScenarioNotFoundError
+
+    fake_settings = SimpleNamespace(
+        is_gemini_configured=True,
+        gemini_model="gemini-3-flash-preview",
+        gemini_fallback_model="",
+        gemini_thinking_budget=0,
+    )
+    with (
+        patch("app.agents.pipeline.get_settings", return_value=fake_settings),
+        patch("app.agents.pipeline._execute_adk_once", AsyncMock(return_value=_sample_success_adk_out())),
+    ):
+        try:
+            asyncio.run(run_agent_pipeline("scn-does-not-exist", "Bad scenario"))
+            assert False, "Expected ScenarioNotFoundError"
+        except ScenarioNotFoundError:
+            pass
+        assert pipeline_mod._ACTIVE_RUN is None
+
+        with patch("app.agents.pipeline._execute_adk_once", AsyncMock(side_effect=ValueError("Unexpected failure"))):
+            try:
+                with patch("app.agents.pipeline.build_plan", side_effect=RuntimeError("Fallback failure")):
+                    with (
+                        patch("app.agents.pipeline.get_weather_context", return_value={"available": False}),
+                        patch("app.agents.pipeline.get_river_discharge", return_value={"available": False, "source": "open-meteo-flood", "fetched_at": "2026-12-18T10:00:00Z"}),
+                    ):
+                        asyncio.run(run_agent_pipeline("scn-kestrel-flood-01", "Crash test"))
+                assert False, "Expected RuntimeError"
+            except RuntimeError:
+                pass
+        assert pipeline_mod._ACTIVE_RUN is None
+
+        # Lock is released so next run immediately succeeds
+        res = asyncio.run(run_agent_pipeline("scn-kestrel-flood-01", "Recovery run"))
+        assert res["status"] == "completed"
+        assert pipeline_mod._ACTIVE_RUN is None
+
+
+def test_lock_auto_expires_after_ttl_and_logs(caplog):
+    import logging
+    import time
+    import app.agents.pipeline as pipeline_mod
+
+    fake_settings = SimpleNamespace(
+        is_gemini_configured=True,
+        gemini_model="gemini-3-flash-preview",
+        gemini_fallback_model="",
+        gemini_thinking_budget=0,
+    )
+    pipeline_mod._ACTIVE_RUN = {
+        "run_id": "run-hung-old-01",
+        "scenario_id": "scn-kestrel-flood-01",
+        "goal": "Hung run",
+        "started_at": "2026-12-18T00:00:00+00:00",
+        "started_monotonic": time.monotonic() - 200.0,
+        "task": None,
+    }
+
+    try:
+        with (
+            caplog.at_level(logging.WARNING, logger="app.agents.pipeline"),
+            patch("app.agents.pipeline.PIPELINE_LOCK_TTL_SECONDS", 180),
+            patch("app.agents.pipeline.get_settings", return_value=fake_settings),
+            patch("app.agents.pipeline._execute_adk_once", AsyncMock(return_value=_sample_success_adk_out())),
+        ):
+            res = asyncio.run(run_agent_pipeline("scn-kestrel-flood-01", "Post-expiry run"))
+        assert res["status"] == "completed"
+        assert "expired" in caplog.text.lower()
+        assert "run-hung-old-01" in caplog.text
+    finally:
+        pipeline_mod._ACTIVE_RUN = None
+
+
+def test_409_payload_and_cancel_endpoint_release_lock():
+    import app.agents.pipeline as pipeline_mod
+
+    fake_settings = SimpleNamespace(
+        is_gemini_configured=True,
+        gemini_model="gemini-3-flash-preview",
+        gemini_fallback_model="",
+        gemini_thinking_budget=0,
+    )
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def _slow_exec(**_kwargs):
+        started.set()
+        await release.wait()
+        return _sample_success_adk_out()
+
+    async def _flow():
+        first = asyncio.create_task(run_agent_pipeline("scn-kestrel-flood-01", "Slow active run"))
+        await started.wait()
+
+        # 409 returns active run id & start time
+        conflict_resp = client.post(
+            "/api/agent/run",
+            json={"scenario_id": "scn-kestrel-flood-01", "goal": "Duplicate run"},
+        )
+        assert conflict_resp.status_code == 409
+        body = conflict_resp.json()
+        active_id = body["active_run_id"]
+        assert active_id.startswith("run-")
+        assert body["started_at"]
+        assert isinstance(body["elapsed_seconds"], int)
+        assert "already in progress" in body["detail"].lower()
+
+        # Polling GET /api/agent/runs/{run_id} & /api/agent/runs reflect active state
+        live_run = client.get(f"/api/agent/runs/{active_id}")
+        assert live_run.status_code == 200
+        assert live_run.json()["status"] == "running"
+        assert live_run.json()["started_at"] == body["started_at"]
+
+        runs_summary = client.get("/api/agent/runs")
+        assert runs_summary.status_code == 200
+        assert runs_summary.json()[0]["id"] == active_id
+        assert runs_summary.json()[0]["status"] == "running"
+
+        # Cancel endpoint stops run and immediately releases lock
+        cancel_resp = client.post(f"/api/agent/runs/{active_id}/cancel")
+        assert cancel_resp.status_code == 200
+        assert cancel_resp.json()["status"] == "stopped"
+        assert cancel_resp.json()["released"] is True
+        assert pipeline_mod._ACTIVE_RUN is None
+
+        stopped_run = client.get(f"/api/agent/runs/{active_id}")
+        assert stopped_run.status_code == 200
+        assert stopped_run.json()["status"] == "stopped"
+
+        release.set()
+        try:
+            await first
+        except asyncio.CancelledError:
+            pass
+
+        # A subsequent run succeeds immediately after cancel
+        with patch("app.agents.pipeline._execute_adk_once", AsyncMock(return_value=_sample_success_adk_out())):
+            next_res = await run_agent_pipeline("scn-kestrel-flood-01", "Run after cancel")
+            assert next_res["status"] == "completed"
+
+    with (
+        patch("app.agents.pipeline.get_settings", return_value=fake_settings),
+        patch("app.agents.pipeline._execute_adk_once", side_effect=_slow_exec),
+    ):
+        asyncio.run(_flow())
+
+    missing_cancel = client.post("/api/agent/runs/run-does-not-exist/cancel")
+    assert missing_cancel.status_code == 404
+
+
+def test_hard_overall_timeout_degrades_stops_retrying_and_releases_lock():
+    import app.agents.pipeline as pipeline_mod
+
+    fake_settings = SimpleNamespace(
+        is_gemini_configured=True,
+        gemini_model="gemini-3-flash-preview",
+        gemini_fallback_model="gemini-2.5-flash-lite",
+        gemini_thinking_budget=0,
+    )
+
+    async def _very_slow_exec(**_kwargs):
+        await asyncio.sleep(0.4)
+        return _sample_success_adk_out()
+
+    mock_exec = AsyncMock(side_effect=_very_slow_exec)
+
+    with (
+        patch("app.agents.pipeline.PIPELINE_HARD_TIMEOUT_SECONDS", 0.05),
+        patch("app.agents.pipeline.get_settings", return_value=fake_settings),
+        patch("app.agents.pipeline._execute_adk_once", mock_exec),
+        patch("app.agents.pipeline.get_weather_context", return_value={"available": False, "error": "offline"}),
+        patch("app.agents.pipeline.get_river_discharge", return_value={"available": False, "source": "open-meteo-flood", "fetched_at": "2026-12-18T10:00:00Z", "error": "offline"}),
+    ):
+        res = asyncio.run(run_agent_pipeline("scn-kestrel-flood-01", "Timeout test"))
+
+    assert mock_exec.call_count == 1  # stopped retrying immediately on hard timeout
+    assert res["degraded"] is True
+    assert res["status"] == "degraded"
+    assert "150 seconds" in res["message"]
+    assert pipeline_mod._ACTIVE_RUN is None
+
+    # Verify frontend guard UI wiring
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    ctx_src = (root / "frontend" / "src" / "context" / "PlanContext.jsx").read_text(encoding="utf-8")
+    ctl_src = (root / "frontend" / "src" / "pages" / "AgentControl.jsx").read_text(encoding="utf-8")
+    assert "cancelAgentRun" in ctx_src
+    assert "getRun(runId)" in ctx_src
+    assert "A run is already in progress (started" in ctl_src
+    assert "disabled={isRunActive}" in ctl_src

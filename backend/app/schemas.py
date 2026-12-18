@@ -261,17 +261,19 @@ class DiffEntry(BaseModel):
 class AgentRunResponse(BaseModel):
     run_id: str
     status: str
-    step_plan: str
-    trace: List[AgentTraceStep]
-    review_rounds: List[Dict[str, Any]]
-    plan: PlanObject
-    fairness: Dict[str, Any]
-    verification: VerificationResult
-    report: str
-    weather: Dict[str, Any]
+    step_plan: str = ""
+    trace: List[AgentTraceStep] = Field(default_factory=list)
+    review_rounds: List[Dict[str, Any]] = Field(default_factory=list)
+    plan: Optional[PlanObject] = None
+    fairness: Dict[str, Any] = Field(default_factory=dict)
+    verification: Optional[VerificationResult] = None
+    report: str = ""
+    weather: Dict[str, Any] = Field(default_factory=dict)
     river_discharge: Optional[Dict[str, Any]] = None
-    degraded: bool
+    degraded: bool = False
     message: str = ""
+    started_at: Optional[str] = None
+    elapsed_seconds: Optional[int] = None
     baseline_summary: Optional[Dict[str, Any]] = None
     diff: Optional[List[DiffEntry]] = None
     facts: Optional[List[str]] = None

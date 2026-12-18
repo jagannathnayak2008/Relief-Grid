@@ -6,6 +6,7 @@ export default function EmptyState({
   description = 'Run a simulation step to populate this view.',
   actionLabel,
   onAction,
+  actionDisabled = false,
   isError = false,
 }) {
   if (isError) {
@@ -19,7 +20,12 @@ export default function EmptyState({
           </div>
         </div>
         {onAction && (
-          <button type="button" className="btn btn-secondary btn-sm" onClick={onAction}>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={onAction}
+            disabled={actionDisabled}
+          >
             <RefreshCw size={14} />
             <span>{actionLabel || 'Retry'}</span>
           </button>

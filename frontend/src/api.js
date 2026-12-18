@@ -48,13 +48,21 @@ async function requestJson(path, options = {}) {
     });
     if (!response.ok) {
       let detail = response.statusText;
+      let body = null;
       try {
-        const body = await response.json();
-        detail = body.detail || body.error || detail;
+        body = await response.json();
+        detail = body.detail || body.error || body.message || detail;
       } catch {
         // ignore non-JSON error body
       }
-      throw new Error(`API error (${response.status}): ${detail}`);
+      const apiErr = new Error(`API error (${response.status}): ${detail}`);
+      apiErr.status = response.status;
+      apiErr.detail = detail;
+      apiErr.data = body;
+      apiErr.activeRunId = body?.active_run_id || body?.run_id || null;
+      apiErr.startedAt = body?.started_at || null;
+      apiErr.elapsedSeconds = typeof body?.elapsed_seconds === 'number' ? body.elapsed_seconds : null;
+      throw apiErr;
     }
     return response.json();
   } catch (err) {
@@ -181,6 +189,18 @@ export async function getRun(runId) {
     return runAgents({});
   }
   return requestJson(`/api/agent/runs/${encodeURIComponent(runId)}`);
+}
+
+/**
+ * POST /api/agent/runs/{run_id}/cancel
+ */
+export async function cancelAgentRun(runId) {
+  if (USE_MOCK) {
+    return { run_id: runId, status: 'stopped', released: true, message: 'Stopped (Sample data).' };
+  }
+  return requestJson(`/api/agent/runs/${encodeURIComponent(runId)}/cancel`, {
+    method: 'POST',
+  });
 }
 
 /**

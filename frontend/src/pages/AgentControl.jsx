@@ -41,6 +41,9 @@ export default function AgentControl({ onToast }) {
     isSavedRun,
     hasSavedRun,
     runLoading,
+    activeRun,
+    isRunActive,
+    elapsedSec,
     runError,
     runStopped,
     runDurationSec,
@@ -49,19 +52,14 @@ export default function AgentControl({ onToast }) {
     loadSavedRun,
   } = usePlan();
 
-  const [elapsedSec, setElapsedSec] = useState(0);
   const [visibleCount, setVisibleCount] = useState(0);
+  const [conflictNotice, setConflictNotice] = useState(false);
 
-  // Honest elapsed-time counter while waiting on /api/agent/run
   useEffect(() => {
-    if (!runLoading) return;
-    setElapsedSec(0);
-    const started = performance.now();
-    const interval = setInterval(() => {
-      setElapsedSec(Number(((performance.now() - started) / 1000).toFixed(1)));
-    }, 100);
-    return () => clearInterval(interval);
-  }, [runLoading]);
+    if (!isRunActive) {
+      setConflictNotice(false);
+    }
+  }, [isRunActive]);
 
   // Progressive reveal of real trace entries once returned (never fabricated)
   useEffect(() => {
@@ -91,10 +89,18 @@ export default function AgentControl({ onToast }) {
       goal: cleanGoal,
     });
     if (res.ok) {
+      setConflictNotice(false);
       onToast?.({
         type: res.result?.degraded ? 'warning' : 'success',
         title: res.result?.degraded ? 'Completed in degraded fallback mode' : 'Agent run completed',
         message: `Run ${res.result?.run_id} finished in ${res.elapsed}s.`,
+      });
+    } else if (res.busy) {
+      setConflictNotice(true);
+      onToast?.({
+        type: 'warning',
+        title: 'Run already in progress',
+        message: res.error,
       });
     } else if (res.cancelled) {
       onToast?.({
@@ -109,6 +115,16 @@ export default function AgentControl({ onToast }) {
         message: res.error,
       });
     }
+  };
+
+  const handleStop = async () => {
+    setConflictNotice(false);
+    await stopAgentRun();
+    onToast?.({
+      type: 'info',
+      title: 'Stopped',
+      message: 'Active agent run cancelled and server lock released.',
+    });
   };
 
   const handleLoadSaved = () => {
@@ -149,7 +165,7 @@ export default function AgentControl({ onToast }) {
               type="button"
               className="btn btn-secondary"
               onClick={handleLoadSaved}
-              disabled={runLoading}
+              disabled={isRunActive}
             >
               <History size={15} />
               <span>Load last saved run</span>
@@ -174,40 +190,51 @@ export default function AgentControl({ onToast }) {
             onChange={(e) => setGoalText(e.target.value)}
             placeholder="Prepare a relief plan for the flood"
           />
-          {runLoading ? (
-            <button type="button" className="btn btn-secondary" onClick={stopAgentRun}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={handleRun}
+            disabled={isRunActive}
+          >
+            <Play size={15} />
+            <span>{isRunActive ? `Running (${elapsedSec.toFixed(1)}s)...` : 'Run'}</span>
+          </button>
+          {isRunActive && (
+            <button type="button" className="btn btn-secondary" onClick={handleStop}>
               <Square size={15} />
-              <span>Stop ({elapsedSec.toFixed(1)}s)</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={handleRun}
-              disabled={runLoading}
-            >
-              <Play size={15} />
-              <span>Run</span>
+              <span>Stop</span>
             </button>
           )}
         </div>
       </section>
 
-      {/* Honest loading state with live elapsed-time counter */}
-      {runLoading && (
-        <section className="card" style={{ marginBottom: 20, borderColor: '#99F6E4', background: '#E6F6F4' }}>
+      {/* Honest active-run / polling / 409 state with live elapsed-time counter */}
+      {isRunActive && (
+        <section
+          className="card"
+          role="status"
+          style={{
+            marginBottom: 20,
+            borderColor: conflictNotice || (activeRun && !runLoading) ? '#FCD34D' : '#99F6E4',
+            background: conflictNotice || (activeRun && !runLoading) ? '#FFFBEB' : '#E6F6F4',
+          }}
+        >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
             <div>
               <div style={{ fontWeight: 700, color: '#0F172A' }}>
-                Running multi-agent pipeline on backend...
+                {conflictNotice || (activeRun && !runLoading)
+                  ? `A run is already in progress (started ${Math.max(0, Math.round(elapsedSec))} s ago). Wait for it, or cancel it.`
+                  : 'Running multi-agent pipeline on backend...'}
               </div>
               <div style={{ fontSize: 13, color: '#475569' }}>
-                Server is waking up, this can take up to 2 minutes. Waiting for real tool calls, Open-Meteo weather fetch, and review loop completion.
+                {activeRun?.run_id
+                  ? `Tracking active run ${activeRun.run_id} via GET /api/agent/runs/${activeRun.run_id}.`
+                  : 'Server is waking up, this can take up to 2 minutes. Waiting for real tool calls, Open-Meteo weather fetch, and review loop completion.'}
               </div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <strong style={{ fontSize: 16, color: '#0F766E' }}>{elapsedSec.toFixed(1)} s</strong>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={stopAgentRun}>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={handleStop}>
                 <Square size={14} />
                 <span>Stop</span>
               </button>
@@ -225,12 +252,13 @@ export default function AgentControl({ onToast }) {
             description={runError}
             actionLabel="Retry"
             onAction={handleRun}
+            actionDisabled={isRunActive}
           />
         </div>
       )}
 
       {/* Stopped notice */}
-      {runStopped && !runLoading && (
+      {runStopped && !isRunActive && (
         <section className="card" style={{ marginBottom: 20, borderColor: '#FCA5A5', background: '#FEF2F2' }}>
           <div style={{ fontSize: 13, color: '#7F1D1D', fontWeight: 600 }}>
             Stopped — Operator cancelled the active agent request.
@@ -238,7 +266,7 @@ export default function AgentControl({ onToast }) {
         </section>
       )}
 
-      {!latestRun && !runLoading && !runError && (
+      {!latestRun && !isRunActive && !runError && (
         <EmptyState
           title="No plan yet, generate one"
           description="Enter a goal above and click Run to execute the multi-agent pipeline on the live backend."
@@ -273,7 +301,7 @@ export default function AgentControl({ onToast }) {
                   type="button"
                   className="btn btn-secondary btn-sm"
                   onClick={handleRun}
-                  disabled={runLoading}
+                  disabled={isRunActive}
                 >
                   <RefreshCw size={14} />
                   <span>Retry with AI</span>
@@ -462,7 +490,7 @@ export default function AgentControl({ onToast }) {
                   Exact trace returned by <code>POST /api/agent/run</code>.
                 </p>
               </div>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={handleRun} disabled={runLoading}>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={handleRun} disabled={isRunActive}>
                 <RefreshCw size={14} />
                 <span>Re-run</span>
               </button>

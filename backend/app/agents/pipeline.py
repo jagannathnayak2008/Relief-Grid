@@ -36,14 +36,156 @@ from app.engines.scenario_service import (
 logger = logging.getLogger(__name__)
 
 MAX_RATE_LIMIT_WAIT_SECONDS = 20
+PIPELINE_LOCK_TTL_SECONDS = 180
+PIPELINE_HARD_TIMEOUT_SECONDS = 150
 FRIENDLY_QUOTA_MESSAGE = "AI quota reached. Showing the verified deterministic plan."
 FRIENDLY_UNAVAILABLE_MESSAGE = "AI service unavailable. Showing the verified deterministic plan."
+FRIENDLY_TIMEOUT_MESSAGE = "AI response timed out after 150 seconds. Showing the verified deterministic plan."
 
-_PIPELINE_IN_PROGRESS = False
+_ACTIVE_RUN: Optional[Dict[str, Any]] = None
+_STOPPED_RUNS: Dict[str, Dict[str, Any]] = {}
 
 
 class PipelineBusyError(Exception):
     """Raised when a second concurrent agent run is attempted while one is already active."""
+
+    def __init__(
+        self,
+        message: str,
+        active_run_id: Optional[str] = None,
+        started_at: Optional[str] = None,
+        elapsed_seconds: int = 0,
+    ):
+        super().__init__(message)
+        self.active_run_id = active_run_id
+        self.started_at = started_at
+        self.elapsed_seconds = elapsed_seconds
+
+
+def _make_stopped_record(
+    run_id: str,
+    started_at: str,
+    scenario_id: str,
+    goal: str,
+    elapsed_seconds: int,
+) -> Dict[str, Any]:
+    return {
+        "run_id": run_id,
+        "status": "stopped",
+        "started_at": started_at,
+        "elapsed_seconds": elapsed_seconds,
+        "scenario_id": scenario_id,
+        "goal": goal,
+        "step_plan": "",
+        "trace": [],
+        "review_rounds": [],
+        "plan": None,
+        "fairness": {},
+        "verification": None,
+        "report": "",
+        "weather": {"available": False},
+        "river_discharge": None,
+        "degraded": False,
+        "message": "Stopped — Operator cancelled the active agent request.",
+    }
+
+
+def _check_and_expire_stale_lock() -> None:
+    """Auto-release the active pipeline lock if it has exceeded PIPELINE_LOCK_TTL_SECONDS."""
+    global _ACTIVE_RUN
+    if _ACTIVE_RUN is None:
+        return
+    elapsed = time.monotonic() - float(_ACTIVE_RUN["started_monotonic"])
+    if elapsed >= float(PIPELINE_LOCK_TTL_SECONDS):
+        stale_id = str(_ACTIVE_RUN.get("run_id") or "")
+        stale_task = _ACTIVE_RUN.get("task")
+        logger.warning(
+            "Pipeline lock for run_id=%s automatically expired after %.1fs (TTL=%ds); releasing lock.",
+            stale_id,
+            elapsed,
+            PIPELINE_LOCK_TTL_SECONDS,
+        )
+        _ACTIVE_RUN = None
+        try:
+            current = asyncio.current_task()
+        except RuntimeError:
+            current = None
+        if stale_task is not None and not stale_task.done() and stale_task is not current:
+            stale_task.cancel()
+
+
+def get_active_run_summary() -> Optional[Dict[str, Any]]:
+    """Return an AgentRunSummary-compatible dict if a pipeline run is currently active."""
+    _check_and_expire_stale_lock()
+    if _ACTIVE_RUN is None:
+        return None
+    return {
+        "id": _ACTIVE_RUN["run_id"],
+        "goal": _ACTIVE_RUN.get("goal") or "Active relief plan run",
+        "scenario": _ACTIVE_RUN.get("scenario_id") or "scn-kestrel-flood-01",
+        "status": "running",
+        "created_at": _ACTIVE_RUN["started_at"],
+        "degraded": False,
+        "verification_passed": False,
+        "approval_status": "pending",
+        "dispatched": False,
+    }
+
+
+def cancel_agent_run(run_id: str) -> Dict[str, Any]:
+    """Cancel an active agent run and immediately release the server pipeline lock."""
+    global _ACTIVE_RUN
+    _check_and_expire_stale_lock()
+    if _ACTIVE_RUN is not None and _ACTIVE_RUN.get("run_id") == run_id:
+        active = _ACTIVE_RUN
+        elapsed = max(0, round(time.monotonic() - float(active["started_monotonic"])))
+        active_task = active.get("task")
+        _STOPPED_RUNS[run_id] = _make_stopped_record(
+            run_id=run_id,
+            started_at=active["started_at"],
+            scenario_id=str(active.get("scenario_id") or ""),
+            goal=str(active.get("goal") or ""),
+            elapsed_seconds=elapsed,
+        )
+        _ACTIVE_RUN = None
+        try:
+            current = asyncio.current_task()
+        except RuntimeError:
+            current = None
+        if active_task is not None and not active_task.done() and active_task is not current:
+            active_task.cancel()
+        append_audit_event(
+            event_type="run_stopped",
+            actor="ops_commander",
+            detail=f"Cancelled active run {run_id} and released pipeline lock.",
+            run_id=run_id,
+            risk_level="medium",
+        )
+        return {
+            "run_id": run_id,
+            "status": "stopped",
+            "released": True,
+            "message": "Stopped — active run cancelled and lock released.",
+        }
+
+    if run_id in _STOPPED_RUNS:
+        return {
+            "run_id": run_id,
+            "status": "stopped",
+            "released": True,
+            "message": "Run already stopped.",
+        }
+
+    existing = get_agent_run_by_id(run_id)
+    if existing is None:
+        raise ScenarioNotFoundError(f"Agent run '{run_id}' not found.")
+
+    return {
+        "run_id": run_id,
+        "status": str(existing.get("status") or "completed"),
+        "released": False,
+        "message": "Run already finished.",
+    }
 
 
 def _is_rate_limit_error(exc: Exception) -> bool:
@@ -315,6 +457,7 @@ async def _run_agent_pipeline_inner(
     goal: str = "Prepare a coordinated flood relief plan",
     changes: Optional[List[Dict[str, Any]]] = None,
     baseline_run_id: Optional[str] = None,
+    run_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Execute the Stage 3/5 ADK agentic workflow (or replanning against `baseline_run_id`)."""
     settings = get_settings()
@@ -338,12 +481,15 @@ async def _run_agent_pipeline_inner(
         }
 
     scenario = load_scenario_by_id(scenario_id)
+    if _ACTIVE_RUN is not None and _ACTIVE_RUN.get("run_id") == run_id:
+        _ACTIVE_RUN["scenario_id"] = scenario["id"]
     if changes:
         scenario_for_fallback, applied_notes = apply_whatif_changes(scenario, changes)
     else:
         scenario_for_fallback, applied_notes = scenario, []
 
-    run_id = f"run-{uuid.uuid4().hex[:10]}"
+    run_id = run_id or f"run-{uuid.uuid4().hex[:10]}"
+    deadline = time.monotonic() + float(PIPELINE_HARD_TIMEOUT_SECONDS)
     if baseline_run_id:
         append_audit_event(
             event_type="replan_requested",
@@ -455,21 +601,43 @@ async def _run_agent_pipeline_inner(
         primary_model = settings.gemini_model
         fallback_model = (getattr(settings, "gemini_fallback_model", "") or "").strip()
         thinking_budget = getattr(settings, "gemini_thinking_budget", 0)
+        timed_out = False
 
         for attempt in range(3):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                timed_out = True
+                logger.warning(
+                    "Run %s reached hard timeout (%ss) before attempt %d; degrading.",
+                    run_id,
+                    PIPELINE_HARD_TIMEOUT_SECONDS,
+                    attempt + 1,
+                )
+                break
             try:
-                adk_out = await _execute_adk_once(
-                    scenario_id=scenario["id"],
-                    goal=goal,
-                    changes=changes,
-                    baseline_plan=baseline_plan,
-                    model_name=primary_model,
-                    thinking_budget=thinking_budget,
+                adk_out = await asyncio.wait_for(
+                    _execute_adk_once(
+                        scenario_id=scenario["id"],
+                        goal=goal,
+                        changes=changes,
+                        baseline_plan=baseline_plan,
+                        model_name=primary_model,
+                        thinking_budget=thinking_budget,
+                    ),
+                    timeout=remaining,
                 )
                 state = adk_out["state"]
                 if all(k in state for k in required):
                     return _build_success_result(adk_out, primary_model)
                 fallback_reason = FRIENDLY_UNAVAILABLE_MESSAGE
+                break
+            except (asyncio.TimeoutError, TimeoutError):
+                timed_out = True
+                logger.warning(
+                    "Run %s exceeded hard timeout (%ss); stopping retries and degrading.",
+                    run_id,
+                    PIPELINE_HARD_TIMEOUT_SECONDS,
+                )
                 break
             except Exception as exc:
                 last_exc = exc
@@ -482,8 +650,25 @@ async def _run_agent_pipeline_inner(
                 )
                 if _is_transient_gemini_error(exc) and attempt < 2:
                     retries_used += 1
+                    remaining_after = deadline - time.monotonic()
+                    if remaining_after <= 0:
+                        timed_out = True
+                        logger.warning(
+                            "Run %s ran out of hard timeout budget during retry; degrading.",
+                            run_id,
+                        )
+                        break
                     if _is_rate_limit_error(exc):
                         wait_s = _extract_retry_delay_seconds(exc, attempt)
+                        if wait_s >= remaining_after:
+                            timed_out = True
+                            logger.warning(
+                                "Run %s retry wait (%ss) exceeds hard timeout remaining (%.2fs); degrading.",
+                                run_id,
+                                wait_s,
+                                remaining_after,
+                            )
+                            break
                         retry_trace_entries.append(
                             {
                                 "step": len(retry_trace_entries) + 1,
@@ -506,52 +691,73 @@ async def _run_agent_pipeline_inner(
                         )
                         await asyncio.sleep(wait_s)
                     else:
-                        await asyncio.sleep(0.8 * (attempt + 1))
+                        sleep_s = min(0.8 * (attempt + 1), remaining_after)
+                        await asyncio.sleep(sleep_s)
                     continue
                 break
 
-        # If primary model remained rate-limited / overloaded, try the fallback model once before degrading
+        # If primary model remained rate-limited / overloaded (and not timed out), try fallback model once
         if (
-            last_exc is not None
+            not timed_out
+            and last_exc is not None
             and _is_transient_gemini_error(last_exc)
             and fallback_model
             and fallback_model != primary_model
         ):
-            logger.warning(
-                "Primary model %s exhausted (%s); attempting fallback model %s once.",
-                primary_model,
-                type(last_exc).__name__,
-                fallback_model,
-            )
-            retries_used += 1
-            try:
-                adk_out = await _execute_adk_once(
-                    scenario_id=scenario["id"],
-                    goal=goal,
-                    changes=changes,
-                    baseline_plan=baseline_plan,
-                    model_name=fallback_model,
-                    thinking_budget=thinking_budget,
-                )
-                state = adk_out["state"]
-                if all(k in state for k in required):
-                    return _build_success_result(adk_out, fallback_model)
-                fallback_reason = FRIENDLY_UNAVAILABLE_MESSAGE
-            except Exception as fb_exc:
-                last_exc = fb_exc
+            remaining_fb = deadline - time.monotonic()
+            if remaining_fb <= 0:
+                timed_out = True
                 logger.warning(
-                    "Fallback model %s failed (%s, code=%s); degrading to deterministic plan.",
-                    fallback_model,
-                    type(fb_exc).__name__,
-                    getattr(fb_exc, "code", None),
+                    "Run %s reached hard timeout before fallback model; degrading.",
+                    run_id,
                 )
+            else:
+                logger.warning(
+                    "Primary model %s exhausted (%s); attempting fallback model %s once.",
+                    primary_model,
+                    type(last_exc).__name__,
+                    fallback_model,
+                )
+                retries_used += 1
+                try:
+                    adk_out = await asyncio.wait_for(
+                        _execute_adk_once(
+                            scenario_id=scenario["id"],
+                            goal=goal,
+                            changes=changes,
+                            baseline_plan=baseline_plan,
+                            model_name=fallback_model,
+                            thinking_budget=thinking_budget,
+                        ),
+                        timeout=remaining_fb,
+                    )
+                    state = adk_out["state"]
+                    if all(k in state for k in required):
+                        return _build_success_result(adk_out, fallback_model)
+                    fallback_reason = FRIENDLY_UNAVAILABLE_MESSAGE
+                except (asyncio.TimeoutError, TimeoutError):
+                    timed_out = True
+                    logger.warning(
+                        "Fallback model on run %s exceeded hard timeout (%ss); degrading.",
+                        run_id,
+                        PIPELINE_HARD_TIMEOUT_SECONDS,
+                    )
+                except Exception as fb_exc:
+                    last_exc = fb_exc
+                    logger.warning(
+                        "Fallback model %s failed (%s, code=%s); degrading to deterministic plan.",
+                        fallback_model,
+                        type(fb_exc).__name__,
+                        getattr(fb_exc, "code", None),
+                    )
 
         if fallback_reason is None:
-            fallback_reason = (
-                FRIENDLY_QUOTA_MESSAGE
-                if (last_exc is not None and _is_rate_limit_error(last_exc))
-                else FRIENDLY_UNAVAILABLE_MESSAGE
-            )
+            if timed_out:
+                fallback_reason = FRIENDLY_TIMEOUT_MESSAGE
+            elif last_exc is not None and _is_rate_limit_error(last_exc):
+                fallback_reason = FRIENDLY_QUOTA_MESSAGE
+            else:
+                fallback_reason = FRIENDLY_UNAVAILABLE_MESSAGE
         append_audit_event(
             event_type="error",
             actor="reliefgrid_orchestrator",
@@ -735,26 +941,87 @@ async def run_agent_pipeline(
     changes: Optional[List[Dict[str, Any]]] = None,
     baseline_run_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Run one agent pipeline at a time per server instance to prevent concurrent quota burn."""
-    global _PIPELINE_IN_PROGRESS
-    if _PIPELINE_IN_PROGRESS:
+    """Run one agent pipeline at a time per server instance with auto-expiry lock and hard timeout."""
+    global _ACTIVE_RUN
+    _check_and_expire_stale_lock()
+
+    if _ACTIVE_RUN is not None:
+        elapsed_s = max(0, round(time.monotonic() - float(_ACTIVE_RUN["started_monotonic"])))
         raise PipelineBusyError(
-            "An agent run is already in progress. Please wait for it to finish before starting another."
+            f"A run is already in progress (started {elapsed_s} s ago). Wait for it, or cancel it.",
+            active_run_id=_ACTIVE_RUN["run_id"],
+            started_at=_ACTIVE_RUN["started_at"],
+            elapsed_seconds=elapsed_s,
         )
-    _PIPELINE_IN_PROGRESS = True
+
+    run_id = f"run-{uuid.uuid4().hex[:10]}"
+    started_at = datetime.now(timezone.utc).isoformat()
+    started_monotonic = time.monotonic()
+    try:
+        current_task = asyncio.current_task()
+    except RuntimeError:
+        current_task = None
+
+    _ACTIVE_RUN = {
+        "run_id": run_id,
+        "scenario_id": scenario_id or "scn-kestrel-flood-01",
+        "goal": goal,
+        "started_at": started_at,
+        "started_monotonic": started_monotonic,
+        "task": current_task,
+    }
     try:
         return await _run_agent_pipeline_inner(
             scenario_id=scenario_id,
             goal=goal,
             changes=changes,
             baseline_run_id=baseline_run_id,
+            run_id=run_id,
         )
+    except asyncio.CancelledError:
+        elapsed = max(0, round(time.monotonic() - started_monotonic))
+        _STOPPED_RUNS.setdefault(
+            run_id,
+            _make_stopped_record(
+                run_id=run_id,
+                started_at=started_at,
+                scenario_id=str(scenario_id or "scn-kestrel-flood-01"),
+                goal=str(goal or ""),
+                elapsed_seconds=elapsed,
+            ),
+        )
+        raise
     finally:
-        _PIPELINE_IN_PROGRESS = False
+        if _ACTIVE_RUN is not None and _ACTIVE_RUN.get("run_id") == run_id:
+            _ACTIVE_RUN = None
 
 
 def fetch_saved_agent_run(run_id: str) -> Optional[Dict[str, Any]]:
-    """Retrieve a previously persisted agent run by ID along with its approval/dispatch state."""
+    """Retrieve a live active run, stopped run, or persisted agent run by ID."""
+    _check_and_expire_stale_lock()
+    if _ACTIVE_RUN is not None and _ACTIVE_RUN.get("run_id") == run_id:
+        elapsed = max(0, round(time.monotonic() - float(_ACTIVE_RUN["started_monotonic"])))
+        return {
+            "run_id": run_id,
+            "status": "running",
+            "started_at": _ACTIVE_RUN["started_at"],
+            "elapsed_seconds": elapsed,
+            "step_plan": "",
+            "trace": [],
+            "review_rounds": [],
+            "plan": None,
+            "fairness": {},
+            "verification": None,
+            "report": "",
+            "weather": {"available": False},
+            "river_discharge": None,
+            "degraded": False,
+            "message": f"A run is already in progress (started {elapsed} s ago).",
+            "approval_state": None,
+        }
+    if run_id in _STOPPED_RUNS:
+        return {**_STOPPED_RUNS[run_id], "approval_state": None}
+
     run_obj = get_agent_run_by_id(run_id)
     if run_obj is None:
         return None

@@ -65,7 +65,8 @@ export default function Dashboard({ onToast }) {
     goalText,
     setGoalText,
     latestRun,
-    runLoading,
+    isRunActive,
+    elapsedSec,
     startAgentRun,
   } = usePlan();
 
@@ -88,6 +89,12 @@ export default function Dashboard({ onToast }) {
         type: res.result?.degraded ? 'warning' : 'success',
         title: res.result?.degraded ? 'Agent run completed (Degraded fallback)' : 'Multi-agent run complete',
         message: `Run ${res.result?.run_id} finished in ${res.elapsed}s.`,
+      });
+    } else if (res.busy) {
+      onToast?.({
+        type: 'warning',
+        title: 'Run already in progress',
+        message: res.error,
       });
     } else if (!res.cancelled) {
       onToast?.({
@@ -236,10 +243,10 @@ export default function Dashboard({ onToast }) {
               type="button"
               className="btn btn-hero"
               onClick={handleGeneratePlan}
-              disabled={runLoading}
+              disabled={isRunActive}
             >
               <Play size={16} />
-              <span>{runLoading ? 'Running agents...' : 'Generate plan'}</span>
+              <span>{isRunActive ? `Running (${elapsedSec.toFixed(1)}s)...` : 'Generate plan'}</span>
             </button>
           </div>
         </div>

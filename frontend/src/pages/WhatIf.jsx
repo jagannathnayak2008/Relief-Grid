@@ -27,6 +27,7 @@ export default function WhatIf({ onToast }) {
     scenarioError,
     fetchScenario,
     latestRun,
+    isRunActive,
     recordCompletedRun,
     whatIfResult,
     setWhatIfResult,
@@ -259,7 +260,7 @@ export default function WhatIf({ onToast }) {
   const roads = scenario?.roads || [];
   const warehouses = scenario?.warehouses || [];
   const zones = scenario?.zones || [];
-  const busy = whatIfLoading || agentReplanning;
+  const busy = whatIfLoading || agentReplanning || isRunActive;
 
   return (
     <div>

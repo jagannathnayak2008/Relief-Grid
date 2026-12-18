@@ -9,7 +9,7 @@ import Skeleton from '../components/Skeleton';
 
 export default function DemandPriority() {
   const navigate = useNavigate();
-  const { latestRun, runLoading, runError, startAgentRun } = usePlan();
+  const { latestRun, runLoading, isRunActive, runError, startAgentRun } = usePlan();
   const activePlan = latestRun?.plan || null;
   const zones = activePlan?.zones || [];
   const fairness = latestRun?.fairness || activePlan?.fairness || null;
@@ -47,6 +47,7 @@ export default function DemandPriority() {
         description={runError}
         actionLabel="Retry"
         onAction={() => startAgentRun()}
+        actionDisabled={isRunActive}
       />
     );
   }
