@@ -241,6 +241,7 @@ class AgentTraceStep(BaseModel):
     note: str = ""
     status: Literal["done", "failed", "retried"]
     duration_ms: int = 0
+    agentDurationMs: Optional[int] = None
     timestamp: str
     review_round: Optional[int] = None
 

@@ -90,16 +90,25 @@ def get_weather_context(
                 resp.raise_for_status()
                 payload = resp.json()
                 current = payload.get("current") or {}
+                precip = float(current.get("precipitation", 0.0) or 0.0)
+                rain = float(current.get("rain", 0.0) or 0.0)
+                flood_signal = rain >= 10.0 or precip >= 10.0
                 result = {
                     "available": True,
                     "source": "open-meteo",
                     "latitude": lat,
                     "longitude": lng,
                     "observedAt": current.get("time"),
-                    "precipitationMm": current.get("precipitation", 0.0),
-                    "rainMm": current.get("rain", 0.0),
+                    "precipitationMm": precip,
+                    "rainMm": rain,
                     "windSpeedKmh": current.get("wind_speed_10m", 0.0),
                     "weatherCode": current.get("weather_code"),
+                    "floodSignalDetected": flood_signal,
+                    "contextNote": (
+                        "Heavy live rainfall detected; flood scenario remains illustrative simulation."
+                        if flood_signal
+                        else "Live weather shows no flooding; flood scenario is simulated and live weather is background context only."
+                    ),
                     "attempts": attempt + 1,
                 }
                 tool_context.state["weather"] = result
@@ -376,6 +385,15 @@ def detect_scenario_changes(tool_context: ToolContext) -> Dict[str, Any]:
     """
     baseline_plan = tool_context.state.get("baseline_plan")
     pending_changes = tool_context.state.get("pending_changes") or []
+    if not pending_changes:
+        skipped = {
+            "skipped": True,
+            "changedInputs": [],
+            "affectedZones": [],
+            "summary": "No scenario changes supplied; skipped change detection.",
+        }
+        tool_context.state["change_detection"] = skipped
+        return skipped
     scenario = tool_context.state.get("scenario")
     result = engine_detect_changes(
         baseline_plan=baseline_plan,

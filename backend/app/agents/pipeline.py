@@ -34,9 +34,17 @@ from app.engines.scenario_service import (
 logger = logging.getLogger(__name__)
 
 
-def build_reliefgrid_pipeline(model_name: str) -> SequentialAgent:
+def build_reliefgrid_pipeline(
+    model_name: str,
+    has_changes: bool = False,
+    thinking_budget: int = 0,
+) -> SequentialAgent:
     """Build the ordered SequentialAgent pipeline with a max-2-round Allocate-Review LoopAgent."""
-    agents = create_reliefgrid_agents(model_name)
+    agents = create_reliefgrid_agents(
+        model_name,
+        has_changes=has_changes,
+        thinking_budget=thinking_budget,
+    )
 
     review_loop = LoopAgent(
         name="allocate_review_loop",
@@ -105,9 +113,15 @@ async def _execute_adk_once(
     changes: Optional[List[Dict[str, Any]]],
     baseline_plan: Optional[Dict[str, Any]],
     model_name: str,
+    thinking_budget: int = 0,
 ) -> Dict[str, Any]:
     """Execute one Google ADK InMemoryRunner invocation and return raw events, timings, and state."""
-    pipeline = build_reliefgrid_pipeline(model_name)
+    has_changes = bool(changes)
+    pipeline = build_reliefgrid_pipeline(
+        model_name,
+        has_changes=has_changes,
+        thinking_budget=thinking_budget,
+    )
     runner = InMemoryRunner(agent=pipeline, app_name="reliefgrid")
     session_id = f"sess-{uuid.uuid4().hex[:10]}"
     user_id = "ops-commander"
@@ -126,8 +140,8 @@ async def _execute_adk_once(
 
     safe_goal = str(goal or "Prepare a coordinated flood relief plan").strip()
     replan_note = (
-        "This is a contingency REPLAN against an existing baseline; review_agent must call detect_scenario_changes first.\n"
-        if baseline_plan
+        "This is a contingency REPLAN with scenario changes; review_agent must call detect_scenario_changes first.\n"
+        if has_changes
         else ""
     )
     prompt_text = (
@@ -140,8 +154,7 @@ async def _execute_adk_once(
 
     events: List[Any] = []
     timings_ms: Dict[str, int] = {}
-    last_author: Optional[str] = None
-    author_start: float = time.perf_counter()
+    prev_perf: float = time.perf_counter()
 
     async for event in runner.run_async(
         user_id=user_id,
@@ -151,16 +164,10 @@ async def _execute_adk_once(
         now = time.perf_counter()
         author = getattr(event, "author", None)
         if author and author != "user":
-            if last_author and last_author != author:
-                timings_ms[last_author] = timings_ms.get(last_author, 0) + max(1, round((now - author_start) * 1000))
-                author_start = now
-            elif last_author is None:
-                author_start = now
-            last_author = author
+            dt_ms = max(1, round((now - prev_perf) * 1000))
+            timings_ms[author] = timings_ms.get(author, 0) + dt_ms
+            prev_perf = now
         events.append(event)
-
-    if last_author:
-        timings_ms[last_author] = timings_ms.get(last_author, 0) + max(1, round((time.perf_counter() - author_start) * 1000))
 
     session = await runner.session_service.get_session(
         app_name="reliefgrid",
@@ -250,6 +257,7 @@ async def run_agent_pipeline(
                     changes=changes,
                     baseline_plan=baseline_plan,
                     model_name=settings.gemini_model,
+                    thinking_budget=getattr(settings, "gemini_thinking_budget", 0),
                 )
                 state = adk_out["state"]
                 required = ("priorities", "demand", "routes", "allocation", "fairness", "verification")
@@ -295,9 +303,13 @@ async def run_agent_pipeline(
                     explanation = None
                     change_detection = state.get("change_detection")
                     if baseline_plan:
-                        if not change_detection:
+                        if changes and not change_detection:
                             change_detection = detect_scenario_changes(baseline_plan, changes, state.get("scenario"))
-                        comp = compare_plans(baseline_plan, plan_obj, applied_changes=applied_notes or change_detection.get("changedInputs"))
+                        comp = compare_plans(
+                            baseline_plan,
+                            plan_obj,
+                            applied_changes=applied_notes or (change_detection or {}).get("changedInputs"),
+                        )
                         diff = comp["diff"]
                         facts = comp["facts"]
                         explanation = generate_grounded_explanation(facts, settings.gemini_model, use_gemini=True)
@@ -363,7 +375,7 @@ async def run_agent_pipeline(
     weather = get_weather_context(float(center[0]), float(center[1]), weather_ctx)
 
     change_detection = None
-    if baseline_plan:
+    if baseline_plan and changes:
         change_detection = detect_scenario_changes(baseline_plan, changes, scenario_for_fallback)
 
     bundle = build_plan(
@@ -392,6 +404,7 @@ async def run_agent_pipeline(
             "note": "AI unavailable; switched cleanly to deterministic plan_builder fallback.",
             "status": "retried" if retries_used > 0 else "failed",
             "duration_ms": 1,
+            "agentDurationMs": 1,
             "timestamp": now_iso,
             "review_round": None,
         },
@@ -412,12 +425,13 @@ async def run_agent_pipeline(
             ),
             "status": "done" if weather.get("available") else "failed",
             "duration_ms": 50,
+            "agentDurationMs": 50,
             "timestamp": now_iso,
             "review_round": None,
         },
     ]
 
-    if change_detection:
+    if change_detection and not change_detection.get("skipped"):
         degraded_trace.append(
             {
                 "step": 3,
@@ -428,6 +442,7 @@ async def run_agent_pipeline(
                 "note": "Detected changed scenario inputs and affected baseline zones.",
                 "status": "done",
                 "duration_ms": 2,
+                "agentDurationMs": 2,
                 "timestamp": now_iso,
                 "review_round": 1,
             }
@@ -443,6 +458,7 @@ async def run_agent_pipeline(
             "note": "Deterministic fallback generated verified plan.",
             "status": "done",
             "duration_ms": 8,
+            "agentDurationMs": 8,
             "timestamp": now_iso,
             "review_round": 1,
         }

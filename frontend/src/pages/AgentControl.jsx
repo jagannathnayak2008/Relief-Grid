@@ -259,6 +259,7 @@ export default function AgentControl({ onToast }) {
             <ApprovalBanner
               planName={latestRun.plan.name}
               status={latestRun.status || latestRun.plan.status}
+              approvalState={latestRun.approval_state}
             />
           )}
 

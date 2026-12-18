@@ -152,7 +152,8 @@ def test_trace_builder_with_fake_adk_events():
     assert len(trace[0]["observation"]) <= 400
     assert trace[0]["status"] == "retried"
     assert trace[0]["review_round"] == 1
-    assert trace[0]["duration_ms"] == 42
+    assert trace[0]["duration_ms"] == 1000
+    assert trace[0]["agentDurationMs"] == 42
 
 
 def test_gemini_failure_retries_and_returns_degraded_fallback():
@@ -267,3 +268,95 @@ def test_verify_relief_plan_works_with_real_adk_state_object():
     allocate_relief_resources("balanced", adk_ctx)
     ver = verify_relief_plan(adk_ctx)
     assert ver["passed"] is True
+
+
+def test_trace_per_tool_durations_and_round_2_labelling():
+    def _ev(author, ts, calls=None, resps=None, text=None):
+        parts = [SimpleNamespace(text=text)] if text else []
+        return SimpleNamespace(
+            author=author,
+            timestamp=ts,
+            content=SimpleNamespace(parts=parts) if parts else None,
+            get_function_calls=lambda c=calls: list(c or []),
+            get_function_responses=lambda r=resps: list(r or []),
+        )
+
+    events = [
+        _ev("disaster_intelligence_agent", 100.0, calls=[SimpleNamespace(id="c1", name="get_disaster_scenario", args={"scenario_id": "scn-kestrel-flood-01"})]),
+        _ev("disaster_intelligence_agent", 100.2, resps=[SimpleNamespace(id="c1", name="get_disaster_scenario", response={"zoneCount": 5})]),
+        _ev("disaster_intelligence_agent", 101.0, calls=[SimpleNamespace(id="c2", name="get_weather_context", args={"latitude": 3.2, "longitude": 101.7})]),
+        _ev("disaster_intelligence_agent", 101.7, resps=[SimpleNamespace(id="c2", name="get_weather_context", response={"available": True, "rainMm": 0.0})]),
+        _ev("allocation_agent", 103.0, calls=[SimpleNamespace(id="c3", name="allocate_relief_resources", args={"strategy": "priority_first"})]),
+        _ev("allocation_agent", 103.1, resps=[SimpleNamespace(id="c3", name="allocate_relief_resources", response={"round": 1})]),
+        _ev("review_agent", 104.0, calls=[SimpleNamespace(id="c4", name="verify_relief_plan", args={})]),
+        _ev("review_agent", 104.25, resps=[SimpleNamespace(id="c4", name="verify_relief_plan", response={"passed": False})]),
+        _ev("allocation_agent", 105.0, calls=[SimpleNamespace(id="c5", name="allocate_relief_resources", args={"strategy": "balanced"})]),
+        _ev("allocation_agent", 105.15, resps=[SimpleNamespace(id="c5", name="allocate_relief_resources", response={"round": 2})]),
+        _ev("review_agent", 106.0, calls=[SimpleNamespace(id="c6", name="verify_relief_plan", args={})]),
+        _ev("review_agent", 106.3, resps=[SimpleNamespace(id="c6", name="verify_relief_plan", response={"passed": True})]),
+        _ev("review_agent", 106.5, calls=[SimpleNamespace(id="c7", name="approve_plan_and_exit_loop", args={})]),
+        _ev("review_agent", 106.55, resps=[SimpleNamespace(id="c7", name="approve_plan_and_exit_loop", response={"loopExited": True})]),
+        _ev("orchestrator_reporter", 108.0, text="Concise simulated situation summary."),
+    ]
+    timings = {
+        "disaster_intelligence_agent": 1800,
+        "allocation_agent": 1100,
+        "review_agent": 1900,
+        "orchestrator_reporter": 1500,
+    }
+    trace = build_trace_from_events(events, step_timings_ms=timings)
+
+    assert trace[0]["tool"] == "get_disaster_scenario" and trace[0]["duration_ms"] == 200
+    assert trace[1]["tool"] == "get_weather_context" and trace[1]["duration_ms"] == 700
+    assert trace[0]["duration_ms"] != trace[1]["duration_ms"]
+    assert trace[0]["agentDurationMs"] == 1800 and trace[1]["agentDurationMs"] == 1800
+
+    # Round 1 vs Round 2 labelling
+    assert trace[2]["review_round"] == 1  # allocation R1
+    assert trace[3]["review_round"] == 1  # review R1
+    assert trace[4]["review_round"] == 2  # allocation R2
+    assert trace[5]["review_round"] == 2  # review verify R2
+    assert trace[6]["review_round"] == 2  # approve_plan_and_exit_loop R2
+
+    # Final report keeps its real duration, not 1 ms
+    assert trace[-1]["agent"] == "orchestrator_reporter"
+    assert trace[-1]["duration_ms"] == 1500
+    assert trace[-1]["agentDurationMs"] == 1500
+
+
+def test_skip_detect_scenario_changes_and_planner_weather_instructions():
+    from app.agents.tools import detect_scenario_changes
+
+    p_no_changes = build_reliefgrid_pipeline("gemini-3.5-flash-lite", has_changes=False, thinking_budget=0)
+    review_no_changes = p_no_changes.sub_agents[5].sub_agents[1]
+    assert [t.__name__ for t in review_no_changes.tools] == ["verify_relief_plan", "approve_plan_and_exit_loop"]
+
+    p_with_changes = build_reliefgrid_pipeline("gemini-3.5-flash-lite", has_changes=True, thinking_budget=0)
+    review_with_changes = p_with_changes.sub_agents[5].sub_agents[1]
+    assert "detect_scenario_changes" in [t.__name__ for t in review_with_changes.tools]
+
+    ctx = _fake_tool_context({"pending_changes": []})
+    res = detect_scenario_changes(ctx)
+    assert res["skipped"] is True
+
+    planner = p_no_changes.sub_agents[0]
+    assert "disaster_intelligence_agent" in planner.instruction
+    assert "flood-extent mapping" in planner.instruction
+
+    intel = p_no_changes.sub_agents[1]
+    assert "simulated" in intel.instruction.lower()
+    assert "context only" in intel.instruction.lower()
+
+
+def test_approval_banner_separates_run_and_approval_status():
+    from pathlib import Path
+
+    banner_path = Path(__file__).resolve().parents[2] / "frontend" / "src" / "components" / "ApprovalBanner.jsx"
+    src = banner_path.read_text(encoding="utf-8")
+    assert "Run: <strong>{runStatus}</strong>" in src
+    assert "Approval: <strong>{approvalLabel}</strong>" in src
+    assert "return 'pending'" in src
+    assert "return 'approved'" in src
+    assert "return 'rejected'" in src
+    assert "return 'revoked'" in src
+    assert "return 'dispatched'" in src

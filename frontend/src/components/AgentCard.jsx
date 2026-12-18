@@ -53,6 +53,13 @@ export default function AgentCard({ stepItem }) {
           .join(', ')
       : 'session_state';
 
+  const formatSec = (ms) => `${(Number(ms || 0) / 1000).toFixed(1)} s`;
+  const toolDurationLabel = formatSec(stepItem.duration_ms ?? 0);
+  const agentDurationLabel = formatSec(stepItem.agentDurationMs ?? stepItem.duration_ms ?? 0);
+  const timingSummary = stepItem.tool
+    ? `tool ${toolDurationLabel} · agent ${agentDurationLabel}`
+    : `step ${toolDurationLabel} · agent ${agentDurationLabel}`;
+
   return (
     <article className={`agent-card ${status === 'running' ? 'agent-card--running' : ''}`}>
       <div className="agent-card__head">
@@ -69,7 +76,7 @@ export default function AgentCard({ stepItem }) {
               Step {stepItem.step}: {meta.label}
             </div>
             <div style={{ fontSize: 12, color: '#64748B' }}>
-              {stepItem.review_round ? `Review Round ${stepItem.review_round}` : 'Sequential Pipeline'}
+              {stepItem.review_round ? `Round ${stepItem.review_round}` : 'Sequential Pipeline'}
             </div>
           </div>
         </div>
@@ -102,8 +109,8 @@ export default function AgentCard({ stepItem }) {
           </code>
         </div>
         <div style={{ textAlign: 'right' }}>
-          <span style={{ color: '#64748B' }}>Duration: </span>
-          <strong>{stepItem.duration_ms ?? 0} ms</strong>
+          <span style={{ color: '#64748B' }}>Timing: </span>
+          <strong>{timingSummary}</strong>
         </div>
       </div>
 

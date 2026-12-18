@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     port: int = 8000
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3-flash-preview"
+    gemini_thinking_budget: int = 0
     supabase_url: str = ""
     supabase_service_role_key: str = ""
     frontend_url: str = "http://localhost:5173"

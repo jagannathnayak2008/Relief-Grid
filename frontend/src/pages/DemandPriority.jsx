@@ -71,6 +71,7 @@ export default function DemandPriority() {
         <ApprovalBanner
           planName={activePlan.name}
           status={latestRun?.status || activePlan.status}
+          approvalState={latestRun?.approval_state}
         />
       )}
 

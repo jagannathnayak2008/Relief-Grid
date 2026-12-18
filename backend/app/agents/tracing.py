@@ -27,6 +27,38 @@ def _extract_text(content: Any) -> str:
     return "\n".join(out).strip()
 
 
+def _parse_ts_ms(ts_raw: Any) -> Optional[float]:
+    """Parse ADK timestamp (Unix float/int seconds or ISO string) into milliseconds."""
+    if isinstance(ts_raw, (int, float)):
+        return float(ts_raw) * 1000.0
+    if isinstance(ts_raw, str) and ts_raw:
+        try:
+            normalized = ts_raw.replace("Z", "+00:00")
+            return datetime.fromisoformat(normalized).timestamp() * 1000.0
+        except Exception:
+            return None
+    return None
+
+
+def _compute_agent_totals_from_events(events: List[Any]) -> Dict[str, int]:
+    """Derive total agent durations in milliseconds from sequential ADK event timestamps."""
+    totals: Dict[str, float] = {}
+    prev_ts_ms: Optional[float] = None
+    first_ts_ms: Optional[float] = None
+    for ev in events or []:
+        author = getattr(ev, "author", None)
+        ts_ms = _parse_ts_ms(getattr(ev, "timestamp", None))
+        if ts_ms is not None and first_ts_ms is None:
+            first_ts_ms = ts_ms
+        if author and author != "user" and ts_ms is not None:
+            if prev_ts_ms is not None and ts_ms >= prev_ts_ms:
+                totals[author] = totals.get(author, 0.0) + (ts_ms - prev_ts_ms)
+            prev_ts_ms = ts_ms
+        elif ts_ms is not None and prev_ts_ms is None:
+            prev_ts_ms = ts_ms
+    return {k: max(1, round(v)) for k, v in totals.items() if v > 0}
+
+
 def build_trace_from_events(
     events: List[Any],
     step_timings_ms: Optional[Dict[str, int]] = None,
@@ -36,20 +68,37 @@ def build_trace_from_events(
 
     Each step captures:
         `step`, `agent`, `tool`, `arguments`, `observation` (truncated safely),
-        `note`, `status` (`done` | `failed` | `retried`), `duration_ms`,
+        `note`, `status` (`done` | `failed` | `retried`), `duration_ms` (per-tool-call
+        or synthesis turn), `agentDurationMs` (total agent execution time),
         `timestamp`, and `review_round`.
     """
-    timings = step_timings_ms or {}
+    explicit_timings = dict(step_timings_ms or {})
+    event_totals = _compute_agent_totals_from_events(events)
+
+    def _agent_total_ms(agent_name: str) -> int:
+        if agent_name in explicit_timings:
+            return int(explicit_timings[agent_name])
+        if agent_name in event_totals:
+            return int(event_totals[agent_name])
+        return 0
+
     trace: List[Dict[str, Any]] = []
-    author_rounds: Dict[str, int] = {}
     pending_calls: Dict[str, Dict[str, Any]] = {}
+    pending_call_ts_ms: Dict[int, Optional[float]] = {}
+    loop_round = 0
+    prev_author: Optional[str] = None
 
     for ev in events or []:
         author = getattr(ev, "author", None)
         if not author or author == "user":
             continue
 
+        if author == "allocation_agent" and prev_author != "allocation_agent":
+            loop_round += 1
+        prev_author = author
+
         ts_raw = getattr(ev, "timestamp", None)
+        ts_ms = _parse_ts_ms(ts_raw)
         if isinstance(ts_raw, (int, float)):
             ts_iso = datetime.fromtimestamp(ts_raw, tz=timezone.utc).isoformat()
         elif isinstance(ts_raw, str) and ts_raw:
@@ -62,13 +111,14 @@ def build_trace_from_events(
         fn_resps = ev.get_function_responses() if hasattr(ev, "get_function_responses") else []
 
         in_loop = author in ("allocation_agent", "review_agent")
+        current_round = max(1, loop_round) if in_loop else None
+        agent_ms = _agent_total_ms(author)
+
         if fn_calls:
             for fc in fn_calls:
                 fc_id = getattr(fc, "id", None) or f"{author}:{getattr(fc, 'name', 'tool')}:{len(trace)}"
                 fc_name = getattr(fc, "name", "unknown_tool")
                 fc_args = dict(getattr(fc, "args", {}) or {})
-                author_rounds[author] = author_rounds.get(author, 0) + (1 if fc_name in ("allocate_relief_resources", "verify_relief_plan") else 0)
-                r_num = max(1, author_rounds.get(author, 1)) if in_loop else None
 
                 entry = {
                     "step": len(trace) + 1,
@@ -78,12 +128,14 @@ def build_trace_from_events(
                     "observation": "",
                     "note": _truncate(note_text, MAX_NOTE_LEN),
                     "status": "retried" if (retries_used > 0 and len(trace) == 0) else "done",
-                    "duration_ms": timings.get(f"{author}:{fc_name}:{r_num or 1}", timings.get(author, 0)),
+                    "duration_ms": 0,
+                    "agentDurationMs": agent_ms,
                     "timestamp": ts_iso,
-                    "review_round": r_num,
+                    "review_round": current_round,
                 }
                 trace.append(entry)
                 pending_calls[fc_id] = entry
+                pending_call_ts_ms[id(entry)] = ts_ms
 
         if fn_resps:
             for fr in fn_resps:
@@ -96,17 +148,18 @@ def build_trace_from_events(
                 )
                 target = pending_calls.get(fr_id)
                 if target is None:
-                    # Match most recent trace item with same agent & tool
                     target = next(
                         (item for item in reversed(trace) if item["agent"] == author and item["tool"] == fr_name and not item["observation"]),
                         None,
                     )
                 if target is not None:
                     target["observation"] = obs_str
+                    call_ts = pending_call_ts_ms.get(id(target))
+                    if call_ts is not None and ts_ms is not None and ts_ms >= call_ts:
+                        target["duration_ms"] = max(1, round(ts_ms - call_ts))
                     if isinstance(fr_resp, dict) and fr_resp.get("error") and fr_resp.get("available") is not False:
                         target["status"] = "failed"
                 else:
-                    r_num = max(1, author_rounds.get(author, 1)) if in_loop else None
                     trace.append(
                         {
                             "step": len(trace) + 1,
@@ -116,19 +169,21 @@ def build_trace_from_events(
                             "observation": obs_str,
                             "note": _truncate(note_text, MAX_NOTE_LEN),
                             "status": "done",
-                            "duration_ms": timings.get(author, 0),
+                            "duration_ms": 1,
+                            "agentDurationMs": agent_ms,
                             "timestamp": ts_iso,
-                            "review_round": r_num,
+                            "review_round": current_round,
                         }
                     )
 
         if not fn_calls and not fn_resps and note_text:
-            # Attach final reasoning note to the last step of this agent, or record reasoning step
-            last_same = next((item for item in reversed(trace) if item["agent"] == author), None)
+            last_same = next(
+                (item for item in reversed(trace) if item["agent"] == author and item.get("review_round") == current_round),
+                None,
+            )
             if last_same and not last_same["note"]:
                 last_same["note"] = _truncate(note_text, MAX_NOTE_LEN)
             else:
-                r_num = max(1, author_rounds.get(author, 1)) if in_loop else None
                 trace.append(
                     {
                         "step": len(trace) + 1,
@@ -138,9 +193,10 @@ def build_trace_from_events(
                         "observation": "LLM synthesis step completed.",
                         "note": _truncate(note_text, MAX_NOTE_LEN),
                         "status": "retried" if (retries_used > 0 and len(trace) == 0) else "done",
-                        "duration_ms": timings.get(author, 0),
+                        "duration_ms": agent_ms,
+                        "agentDurationMs": agent_ms,
                         "timestamp": ts_iso,
-                        "review_round": r_num,
+                        "review_round": current_round,
                     }
                 )
 

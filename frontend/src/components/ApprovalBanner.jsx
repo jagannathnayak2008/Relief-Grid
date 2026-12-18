@@ -2,15 +2,30 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { ShieldCheck, CheckCircle2, AlertTriangle } from 'lucide-react';
 
+export function getApprovalStatusLabel(approvalState = null) {
+  if (!approvalState) return 'pending';
+  if (approvalState.dispatched) return 'dispatched';
+  const decision = String(approvalState.latest_decision || '').trim();
+  if (decision === 'approve') return 'approved';
+  if (decision === 'reject') return 'rejected';
+  if (decision.toLowerCase() === 'revoked') return 'revoked';
+  if (decision === 'request_changes') return 'changes_requested';
+  return 'pending';
+}
+
 export default function ApprovalBanner({
   planName,
-  status = 'Draft',
+  status = 'pending',
   approvalState = null,
 }) {
-  const decision = approvalState?.latest_decision;
+  const approvalLabel = getApprovalStatusLabel(approvalState);
   const approval = approvalState?.latest_approval;
-  const isApproved = decision === 'approve' || status === 'Approved';
-  const isRejectedOrChanges = decision === 'reject' || decision === 'request_changes';
+  const isApproved = approvalLabel === 'approved' || approvalLabel === 'dispatched';
+  const isRejectedOrChanges =
+    approvalLabel === 'rejected' ||
+    approvalLabel === 'revoked' ||
+    approvalLabel === 'changes_requested';
+  const runStatus = status || 'pending';
 
   return (
     <section
@@ -33,14 +48,13 @@ export default function ApprovalBanner({
           </p>
           <p className="approval-banner__sub">
             {planName ? `${planName} — ` : ''}
-            {isApproved && approval?.approver_name ? (
+            <span>
+              Run: <strong>{runStatus}</strong> · Approval: <strong>{approvalLabel}</strong>
+            </span>
+            {isApproved && approval?.approver_name && (
               <span style={{ color: '#166534', fontWeight: 600 }}>
-                Approved by {approval.approver_name} at {approval.decided_at}
+                {' '}· Approved by {approval.approver_name} at {approval.decided_at}
               </span>
-            ) : (
-              <>
-                Approval status: <strong>{decision || status}</strong>
-              </>
             )}
             . Illustrative simulation values, not real disaster data.
           </p>

@@ -20,6 +20,11 @@ export default function AgentTrace({ trace = [] }) {
             ? JSON.stringify(item.arguments)
             : '{}';
 
+        const formatSec = (ms) => `${(Number(ms || 0) / 1000).toFixed(1)} s`;
+        const timingLabel = item.tool
+          ? `tool ${formatSec(item.duration_ms ?? 0)} · agent ${formatSec(item.agentDurationMs ?? item.duration_ms ?? 0)}`
+          : `step ${formatSec(item.duration_ms ?? 0)} · agent ${formatSec(item.agentDurationMs ?? item.duration_ms ?? 0)}`;
+
         return (
           <div key={`${item.step}-${item.agent}-${item.tool || 'note'}`} className="trace-item">
             <span
@@ -49,7 +54,7 @@ export default function AgentTrace({ trace = [] }) {
               </div>
               <PriorityBadge
                 level={badgeLevel}
-                label={`${status} (${item.duration_ms ?? 0} ms)`}
+                label={`${status} (${timingLabel})`}
               />
             </div>
             <div style={{ fontSize: 12, color: '#64748B', marginTop: 2 }}>
