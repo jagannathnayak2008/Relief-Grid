@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     supabase_url: str = ""
     supabase_service_role_key: str = ""
     frontend_url: str = "http://localhost:5173"
-    cors_origins: str = "http://localhost:5173,http://localhost:5174,http://localhost:5175"
+    cors_origins: str = "http://localhost:5173,http://localhost:5174,http://localhost:5175,https://relief-grid2.vercel.app"
     request_timeout_seconds: int = 30
 
     model_config = SettingsConfigDict(

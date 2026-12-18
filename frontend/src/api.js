@@ -31,6 +31,15 @@ async function requestJson(path, options = {}) {
   }, timeoutMs);
 
   try {
+    if (
+      typeof window !== 'undefined' &&
+      !['localhost', '127.0.0.1'].includes(window.location.hostname) &&
+      /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(API_URL)
+    ) {
+      throw new Error(
+        `Backend URL (VITE_API_URL) is not configured for production (still pointing to ${API_URL}). Add VITE_API_URL=https://<your-render-service>.onrender.com in Vercel Environment Variables and redeploy.`
+      );
+    }
     const { signal: _s, timeoutMs: _t, ...fetchOptions } = options;
     const response = await fetch(`${API_URL}${path}`, {
       headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
