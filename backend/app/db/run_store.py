@@ -224,9 +224,10 @@ def persist_plan_run(
     client = get_supabase_client()
     if client is not None:
         try:
+            _ensure_scenario_in_supabase(client, plan["scenarioId"])
             db_plan_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, plan_id))
             metrics = plan.get("metrics") or {}
-            client.table("plans").insert(
+            client.table("plans").upsert(
                 {
                     "id": db_plan_id,
                     "scenario_id": plan["scenarioId"],
@@ -244,7 +245,7 @@ def persist_plan_run(
             ).execute()
             storage_backend = "supabase+local_json"
         except Exception as exc:
-            logger.info("Supabase plan insert skipped/fallback to local JSON: %s", exc)
+            logger.info("Supabase plan upsert skipped/fallback to local JSON: %s", exc)
 
     store = _load_local_store()
     store["plans"] = [record] + [p for p in store["plans"] if p.get("id") != plan_id]
@@ -345,6 +346,7 @@ def save_agent_run(run_result: Dict[str, Any], scenario_id: str) -> None:
                 }
             ).execute()
 
+            trace_rows = []
             for step in run_result.get("trace") or []:
                 raw_status = str(step.get("status", "done"))
                 db_status = (
@@ -352,7 +354,7 @@ def save_agent_run(run_result: Dict[str, Any], scenario_id: str) -> None:
                     if raw_status == "failed"
                     else ("fallback" if run_result.get("degraded") else "completed")
                 )
-                client.table("agent_runs").insert(
+                trace_rows.append(
                     {
                         "plan_id": db_plan_id,
                         "scenario_id": scenario_id,
@@ -374,7 +376,9 @@ def save_agent_run(run_result: Dict[str, Any], scenario_id: str) -> None:
                         "duration_ms": int(step.get("duration_ms", 0)),
                         "error_message": run_result.get("message") if run_result.get("degraded") else None,
                     }
-                ).execute()
+                )
+            if trace_rows:
+                client.table("agent_runs").insert(trace_rows).execute()
     except Exception as exc:
         logger.warning("Supabase agent_runs insert failed (non-fatal): %s", exc)
 
@@ -435,6 +439,9 @@ def list_agent_runs(limit: int = 20) -> List[Dict[str, Any]]:
     store = _load_local_store()
     candidates = list(_IN_MEMORY_AGENT_RUNS.values()) + list(store.get("agent_runs", []))
 
+    supa_approvals_by_run: Dict[str, Dict[str, Any]] = {}
+    supa_dispatches_by_run: Dict[str, Dict[str, Any]] = {}
+
     client = get_supabase_client()
     if client is not None:
         try:
@@ -450,9 +457,48 @@ def list_agent_runs(limit: int = 20) -> List[Dict[str, Any]]:
             for row in rows:
                 payload = row.get("report_payload")
                 if isinstance(payload, dict) and payload.get("run_id"):
+                    _IN_MEMORY_AGENT_RUNS.setdefault(payload["run_id"], payload)
                     candidates.append(payload)
+
+            # Batch-fetch approvals and dispatches (2 queries instead of 2*N sequential calls)
+            a_rows = (
+                client.table("approvals")
+                .select("*")
+                .order("decided_at", desc=True)
+                .limit(200)
+                .execute()
+                .data
+                or []
+            )
+            for r in a_rows:
+                rid = r.get("run_id")
+                if rid and rid not in supa_approvals_by_run:
+                    supa_approvals_by_run[rid] = {
+                        "decision": r.get("decision"),
+                    }
+
+            d_rows = (
+                client.table("simulated_dispatches")
+                .select("run_id, dispatched_at")
+                .order("dispatched_at", desc=True)
+                .limit(200)
+                .execute()
+                .data
+                or []
+            )
+            for d in d_rows:
+                rid = d.get("run_id")
+                if rid and rid not in supa_dispatches_by_run:
+                    supa_dispatches_by_run[rid] = d
         except Exception as exc:
             logger.info("Supabase runs list read-back skipped (non-fatal): %s", exc)
+
+    local_approvals_by_run: Dict[str, Dict[str, Any]] = {}
+    for a in store.get("approvals", []):
+        rid = a.get("run_id")
+        if rid and rid not in local_approvals_by_run:
+            local_approvals_by_run[rid] = a
+    local_dispatches_by_run = {d.get("run_id"): d for d in store.get("dispatches", []) if d.get("run_id")}
 
     for item in candidates:
         rid = item.get("run_id")
@@ -460,7 +506,8 @@ def list_agent_runs(limit: int = 20) -> List[Dict[str, Any]]:
             continue
         plan = item.get("plan") or {}
         ver = item.get("verification") or {}
-        approval_state = get_run_approval_state(rid, store=store)
+        latest_approval = local_approvals_by_run.get(rid) or supa_approvals_by_run.get(rid)
+        has_dispatch = rid in local_dispatches_by_run or rid in supa_dispatches_by_run
         seen[rid] = {
             "id": rid,
             "goal": str(plan.get("goal") or ""),
@@ -469,8 +516,8 @@ def list_agent_runs(limit: int = 20) -> List[Dict[str, Any]]:
             "created_at": str(plan.get("generatedAt") or datetime.now(timezone.utc).isoformat()),
             "degraded": bool(item.get("degraded", False)),
             "verification_passed": bool(ver.get("passed", False)),
-            "approval_status": approval_state.get("latest_decision") or "pending",
-            "dispatched": bool(approval_state.get("dispatched", False)),
+            "approval_status": (latest_approval or {}).get("decision") or "pending",
+            "dispatched": bool(has_dispatch),
         }
 
     summaries = sorted(seen.values(), key=lambda x: x["created_at"], reverse=True)

@@ -167,7 +167,10 @@ async def _execute_adk_once(
         user_id=user_id,
         session_id=session_id,
     )
-    state = dict(session.state) if session else {}
+    if session and session.state is not None:
+        state = session.state.to_dict() if hasattr(session.state, "to_dict") else dict(session.state)
+    else:
+        state = {}
     return {"events": events, "timings_ms": timings_ms, "state": state}
 
 

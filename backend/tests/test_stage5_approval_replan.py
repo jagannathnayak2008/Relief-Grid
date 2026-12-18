@@ -1,6 +1,8 @@
 import copy
+from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.agents.pipeline import generate_grounded_explanation
@@ -13,6 +15,16 @@ from app.db.run_store import (
 from app.main import app
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def _isolate_stage5_from_live_network():
+    no_gemini = SimpleNamespace(is_gemini_configured=False, gemini_model="gemini-3.5-flash-lite")
+    with (
+        patch("app.agents.pipeline.get_settings", return_value=no_gemini),
+        patch("app.db.run_store.get_supabase_client", return_value=None),
+    ):
+        yield
 
 
 def _reset_store():

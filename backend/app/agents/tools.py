@@ -296,7 +296,12 @@ def verify_relief_plan(tool_context: ToolContext) -> Dict[str, Any]:
     if not (scenario and allocation and routes):
         return {"error": "Allocation missing from state; call allocate_relief_resources first."}
 
-    plan_zones = assemble_plan_zones(dict(tool_context.state))
+    state_dict = (
+        tool_context.state.to_dict()
+        if hasattr(tool_context.state, "to_dict")
+        else dict(tool_context.state)
+    )
+    plan_zones = assemble_plan_zones(state_dict)
     fairness = engine_fairness(plan_zones)
     metrics = dict(allocation["metrics"])
     metrics["routes"] = routes["openRoutesCount"]

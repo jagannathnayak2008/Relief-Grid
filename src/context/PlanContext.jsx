@@ -150,6 +150,17 @@ export function PlanProvider({ children }) {
     return true;
   }, []);
 
+  const recordCompletedRun = useCallback((runObj, elapsedSec = null) => {
+    if (!runObj) return;
+    setLatestRun(runObj);
+    setIsSavedRun(false);
+    setRunError(null);
+    setRunStopped(false);
+    setRunDurationSec(elapsedSec);
+    writeSavedRunSafe(runObj);
+    setHasSavedRun(true);
+  }, []);
+
   const runWhatIfSimulation = useCallback(
     async ({ targetScenarioId, changes = [] } = {}) => {
       setWhatIfLoading(true);
@@ -193,6 +204,7 @@ export function PlanProvider({ children }) {
     startAgentRun,
     stopAgentRun,
     loadSavedRun,
+    recordCompletedRun,
     whatIfResult,
     setWhatIfResult,
     whatIfLoading,

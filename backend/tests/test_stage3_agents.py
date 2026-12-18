@@ -211,14 +211,19 @@ def test_agent_run_and_get_run_endpoints_and_deterministic_plan_preserved():
     if LOCAL_STORE_PATH.exists():
         LOCAL_STORE_PATH.unlink()
 
-    with patch("app.agents.pipeline.get_weather_context", return_value={"available": True, "source": "open-meteo", "rainMm": 1.2}):
+    no_gemini_settings = SimpleNamespace(is_gemini_configured=False, gemini_model="gemini-3.5-flash-lite")
+    with (
+        patch("app.agents.pipeline.get_settings", return_value=no_gemini_settings),
+        patch("app.db.run_store.get_supabase_client", return_value=None),
+        patch("app.agents.pipeline.get_weather_context", return_value={"available": True, "source": "open-meteo", "rainMm": 1.2}),
+    ):
         run_resp = client.post(
             "/api/agent/run",
             json={"scenario_id": "scn-kestrel-flood-01", "goal": "Prepare relief plan for Lower Delta"},
         )
     assert run_resp.status_code == 200
     data = run_resp.json()
-    assert data["degraded"] is True  # No GEMINI_API_KEY in test env
+    assert data["degraded"] is True  # Gemini disabled in mocked test settings
     assert data["verification"]["passed"] is True
     assert data["weather"]["available"] is True
     run_id = data["run_id"]
@@ -246,3 +251,19 @@ def test_agent_run_and_get_run_endpoints_and_deterministic_plan_preserved():
     det_resp = client.post("/api/plan", json={"scenario_id": "scn-kestrel-flood-01"})
     assert det_resp.status_code == 200
     assert det_resp.json()["plan"]["aiUsed"] is False
+
+
+def test_verify_relief_plan_works_with_real_adk_state_object():
+    from google.adk.sessions.state import State
+
+    adk_ctx = SimpleNamespace(
+        state=State({}, {}),
+        actions=SimpleNamespace(escalate=False, skip_summarization=False),
+    )
+    get_disaster_scenario("scn-kestrel-flood-01", adk_ctx)
+    calculate_resource_demand(adk_ctx)
+    calculate_zone_priorities(adk_ctx)
+    find_available_routes(adk_ctx)
+    allocate_relief_resources("balanced", adk_ctx)
+    ver = verify_relief_plan(adk_ctx)
+    assert ver["passed"] is True

@@ -2,6 +2,7 @@
 
 from typing import Dict
 from google.adk.agents import LlmAgent
+from google.genai import types
 
 from app.agents.tools import (
     allocate_relief_resources,
@@ -18,6 +19,9 @@ from app.agents.tools import (
 
 def create_reliefgrid_agents(model_name: str) -> Dict[str, LlmAgent]:
     """Instantiate all distinct specialist LlmAgents and the orchestrator planner/reporter."""
+    specialist_cfg = types.GenerateContentConfig(max_output_tokens=220)
+    report_cfg = types.GenerateContentConfig(max_output_tokens=380)
+
     orchestrator_planner = LlmAgent(
         name="orchestrator_planner",
         model=model_name,
@@ -30,6 +34,7 @@ def create_reliefgrid_agents(model_name: str) -> Dict[str, LlmAgent]:
             "1. Disaster Intelligence, 2. Demand Prediction, 3. Priority Assessment, "
             "4. Logistics Routing, 5. Resource Allocation, 6. Review & Verification."
         ),
+        generate_content_config=specialist_cfg,
         output_key="step_plan",
     )
 
@@ -40,9 +45,10 @@ def create_reliefgrid_agents(model_name: str) -> Dict[str, LlmAgent]:
         instruction=(
             "1. Call `get_disaster_scenario` with the exact scenario_id requested in the prompt.\n"
             "2. Call `get_weather_context` using the returned `latitude` and `longitude`.\n"
-            "3. Briefly summarise only the observed scenario zones, closed roads, active depots, and weather status."
+            "3. In 1-2 short sentences, summarise only the observed scenario zones, closed roads, active depots, and weather status."
         ),
         tools=[get_disaster_scenario, get_weather_context],
+        generate_content_config=specialist_cfg,
         output_key="intelligence_summary",
     )
 
@@ -51,9 +57,10 @@ def create_reliefgrid_agents(model_name: str) -> Dict[str, LlmAgent]:
         model=model_name,
         description="Estimates illustrative 48-hour water, food, and medical kit requirements.",
         instruction=(
-            "Call `calculate_resource_demand` once and summarise only the returned illustrative totals."
+            "Call `calculate_resource_demand` once and summarise only the returned illustrative totals in 1-2 short sentences."
         ),
         tools=[calculate_resource_demand],
+        generate_content_config=specialist_cfg,
         output_key="demand_summary",
     )
 
@@ -62,9 +69,10 @@ def create_reliefgrid_agents(model_name: str) -> Dict[str, LlmAgent]:
         model=model_name,
         description="Scores and ranks flood zones with transparent 40/30/20/10 weights.",
         instruction=(
-            "Call `calculate_zone_priorities` once and state the observed zone rank order and scores without inventing numbers."
+            "Call `calculate_zone_priorities` once and state the observed zone rank order and scores in 1-2 short sentences without inventing numbers."
         ),
         tools=[calculate_zone_priorities],
+        generate_content_config=specialist_cfg,
         output_key="priority_summary",
     )
 
@@ -73,9 +81,10 @@ def create_reliefgrid_agents(model_name: str) -> Dict[str, LlmAgent]:
         model=model_name,
         description="Identifies open supply corridors and inaccessible zones.",
         instruction=(
-            "Call `find_available_routes` once and summarise open corridor counts and any inaccessible zones."
+            "Call `find_available_routes` once and summarise open corridor counts and any inaccessible zones in 1-2 short sentences."
         ),
         tools=[find_available_routes],
+        generate_content_config=specialist_cfg,
         output_key="logistics_summary",
     )
 
@@ -87,9 +96,10 @@ def create_reliefgrid_agents(model_name: str) -> Dict[str, LlmAgent]:
             "Check {review_summary?} in session state:\n"
             "- If {review_summary?} is empty or has no failures reported yet (Round 1), call `allocate_relief_resources(strategy='priority_first')`.\n"
             "- If {review_summary?} reports verification or fairness failures (Round 2 revision), call `allocate_relief_resources(strategy='balanced')`.\n"
-            "Summarise the strategy chosen, allocated water, emergency reserve kept, and shortages strictly from the tool output."
+            "Summarise in 1-2 short sentences the strategy chosen, allocated water, emergency reserve kept, and shortages strictly from the tool output."
         ),
         tools=[allocate_relief_resources],
+        generate_content_config=specialist_cfg,
         output_key="allocation_summary",
     )
 
@@ -102,9 +112,10 @@ def create_reliefgrid_agents(model_name: str) -> Dict[str, LlmAgent]:
             "2. Call `verify_relief_plan` once.\n"
             "- If `passed` is True, call `approve_plan_and_exit_loop` and confirm all checks passed.\n"
             "- If `passed` is False, DO NOT call `approve_plan_and_exit_loop`. Explain the exact failed checks and issues "
-            "clearly so `allocation_agent` revises the allocation with strategy='balanced' in the next round."
+            "concisely so `allocation_agent` revises the allocation with strategy='balanced' in the next round."
         ),
         tools=[detect_scenario_changes, verify_relief_plan, approve_plan_and_exit_loop],
+        generate_content_config=specialist_cfg,
         output_key="review_summary",
     )
 
@@ -123,6 +134,7 @@ def create_reliefgrid_agents(model_name: str) -> Dict[str, LlmAgent]:
             "- Review: {review_summary?}\n"
             "State clearly that all figures are illustrative simulated values and require human approval before dispatch."
         ),
+        generate_content_config=report_cfg,
         output_key="final_report",
     )
 

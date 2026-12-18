@@ -14,18 +14,18 @@ export default function DemandPriority() {
   const activePlan = latestRun?.plan || null;
   const zones = activePlan?.zones || [];
   const fairness = latestRun?.fairness || activePlan?.fairness || null;
-  const [selectedZone, setSelectedZone] = useState(zones[0] || null);
+  const [selectedZoneId, setSelectedZoneId] = useState(() => zones[0]?.id || null);
+
+  const selectedZone =
+    zones.find((z) => z.id === selectedZoneId) || (zones.length ? zones[0] : null);
 
   useEffect(() => {
-    if (zones.length && (!selectedZone || !zones.some((z) => z.id === selectedZone.id))) {
-      setSelectedZone(zones[0]);
-    } else if (zones.length && selectedZone) {
-      const updated = zones.find((z) => z.id === selectedZone.id);
-      if (updated) setSelectedZone(updated);
-    } else if (!zones.length) {
-      setSelectedZone(null);
+    if (zones.length && (!selectedZoneId || !zones.some((z) => z.id === selectedZoneId))) {
+      setSelectedZoneId(zones[0].id);
+    } else if (!zones.length && selectedZoneId !== null) {
+      setSelectedZoneId(null);
     }
-  }, [zones, selectedZone]);
+  }, [zones, selectedZoneId]);
 
   if (runLoading) {
     return (
@@ -118,7 +118,7 @@ export default function DemandPriority() {
               <PlanTable
                 zones={zones}
                 selectedZoneId={selectedZone?.id}
-                onSelectZone={setSelectedZone}
+                onSelectZone={(z) => setSelectedZoneId(z?.id || null)}
                 mode="priority"
               />
             </section>

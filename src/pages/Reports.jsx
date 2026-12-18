@@ -112,7 +112,26 @@ export default function Reports({ onToast }) {
   useEffect(() => {
     loadAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [riskFilter, runFilter]);
+  }, []);
+
+  useEffect(() => {
+    if (loading) return;
+    let active = true;
+    const refreshAuditOnly = async () => {
+      try {
+        const auditData = await listAudit({ risk_level: riskFilter, run_id: runFilter });
+        if (active) {
+          setAuditEvents(Array.isArray(auditData) ? auditData : []);
+        }
+      } catch {
+        // Keep existing events if transient filter call fails
+      }
+    };
+    refreshAuditOnly();
+    return () => {
+      active = false;
+    };
+  }, [riskFilter, runFilter, loading]);
 
   useEffect(() => {
     let active = true;

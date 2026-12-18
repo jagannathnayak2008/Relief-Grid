@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   RefreshCw,
   RotateCcw,
@@ -7,9 +7,10 @@ import {
   CheckCircle2,
   XCircle,
   Cpu,
+  Square,
 } from 'lucide-react';
 import { usePlan } from '../context/PlanContext';
-import { runAgents } from '../api';
+import { getRun, listRuns, runAgents } from '../api';
 import SimulatedBadge from '../components/SimulatedBadge';
 import StatCard from '../components/StatCard';
 import DiffTable from '../components/DiffTable';
@@ -27,7 +28,7 @@ export default function WhatIf({ onToast }) {
     scenarioError,
     fetchScenario,
     latestRun,
-    setLatestRun,
+    recordCompletedRun,
     whatIfResult,
     setWhatIfResult,
     whatIfLoading,
@@ -44,8 +45,29 @@ export default function WhatIf({ onToast }) {
   const [invDelta, setInvDelta] = useState(0);
 
   const [agentReplanning, setAgentReplanning] = useState(false);
+  const [agentElapsedSec, setAgentElapsedSec] = useState(0);
+  const [agentStageNote, setAgentStageNote] = useState('');
   const [agentReplanError, setAgentReplanError] = useState(null);
   const [agentTrace, setAgentTrace] = useState([]);
+  const replanAbortRef = useRef(null);
+
+  useEffect(() => {
+    if (!agentReplanning) return;
+    setAgentElapsedSec(0);
+    const started = performance.now();
+    const timer = setInterval(() => {
+      setAgentElapsedSec(Number(((performance.now() - started) / 1000).toFixed(1)));
+    }, 100);
+    return () => clearInterval(timer);
+  }, [agentReplanning]);
+
+  useEffect(() => {
+    return () => {
+      if (replanAbortRef.current) {
+        replanAbortRef.current.abort();
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!scenario) return;
@@ -115,33 +137,78 @@ export default function WhatIf({ onToast }) {
     }
   };
 
+  const handleStopAgentReplan = () => {
+    if (replanAbortRef.current) {
+      replanAbortRef.current.abort();
+      replanAbortRef.current = null;
+    }
+    setAgentReplanning(false);
+    onToast?.({
+      type: 'info',
+      title: 'Stopped',
+      message: 'Agent replanning cancelled by operator.',
+    });
+  };
+
   const handleAgentReplan = async () => {
+    if (replanAbortRef.current) {
+      replanAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    replanAbortRef.current = controller;
+
     setAgentReplanning(true);
     setAgentReplanError(null);
+    const started = performance.now();
     try {
       const targetId = scenario?.id || scenarioId;
       let baselineId = latestRun?.run_id;
       let baselineSummaryFallback = latestRun?.plan || null;
 
+      // Reuse an existing saved run for this scenario before triggering a fresh baseline run
       if (!baselineId) {
-        const baseRun = await runAgents({
-          scenario_id: targetId,
-          goal: 'Baseline run before What-if replanning',
-        });
+        setAgentStageNote('Checking saved baseline runs...');
+        try {
+          const existingRuns = await listRuns();
+          const matching = (existingRuns || []).find((r) => r.scenario === targetId);
+          if (matching?.id) {
+            const fullBaseline = await getRun(matching.id);
+            baselineId = fullBaseline.run_id;
+            baselineSummaryFallback = fullBaseline.plan;
+          }
+        } catch {
+          // Fall through to running a baseline
+        }
+      }
+
+      if (!baselineId) {
+        setAgentStageNote('Step 1/2: Generating baseline plan with agents...');
+        const baseRun = await runAgents(
+          {
+            scenario_id: targetId,
+            goal: 'Baseline run before What-if replanning',
+          },
+          { signal: controller.signal }
+        );
         baselineId = baseRun.run_id;
         baselineSummaryFallback = baseRun.plan;
       }
 
+      setAgentStageNote('Running multi-agent replanning & comparison...');
       const changes = buildChanges();
-      const res = await runAgents({
-        scenario_id: targetId,
-        baseline_run_id: baselineId,
-        goal: 'Replan relief operations under updated disruption conditions',
-        changes,
-      });
+      const res = await runAgents(
+        {
+          scenario_id: targetId,
+          baseline_run_id: baselineId,
+          goal: 'Replan relief operations under updated disruption conditions',
+          changes,
+        },
+        { signal: controller.signal }
+      );
 
+      const elapsed = Number(((performance.now() - started) / 1000).toFixed(2));
       setAgentTrace(res.trace || []);
-      setLatestRun(res);
+      recordCompletedRun(res, elapsed);
       setWhatIfResult({
         oldPlan: {
           ...(baselineSummaryFallback || {}),
@@ -158,9 +225,10 @@ export default function WhatIf({ onToast }) {
       onToast?.({
         type: res.verification?.passed ? 'success' : 'warning',
         title: 'Agent replan complete',
-        message: `Run ${res.run_id} compared baseline vs new plan.`,
+        message: `Run ${res.run_id} finished in ${elapsed}s.`,
       });
     } catch (err) {
+      if (err.isCancelled) return;
       setAgentReplanError(err.message || 'Agent replanning failed.');
       onToast?.({
         type: 'warning',
@@ -169,6 +237,8 @@ export default function WhatIf({ onToast }) {
       });
     } finally {
       setAgentReplanning(false);
+      setAgentStageNote('');
+      replanAbortRef.current = null;
     }
   };
 
@@ -224,8 +294,22 @@ export default function WhatIf({ onToast }) {
 
       {agentReplanning && (
         <section className="card" style={{ marginBottom: 20, borderColor: '#93C5FD', background: '#EFF6FF' }}>
-          <div style={{ fontSize: 13, color: '#0B1F3A', fontWeight: 600 }}>
-            Running multi-agent replanning... Server is waking up, this can take up to 2 minutes.
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+            <div>
+              <div style={{ fontWeight: 700, color: '#0B1F3A' }}>
+                {agentStageNote || 'Running multi-agent replanning...'}
+              </div>
+              <div style={{ fontSize: 13, color: '#475569' }}>
+                Server is waking up, this can take up to 2 minutes. Comparing baseline vs disrupted scenario with grounded explanation.
+              </div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <strong style={{ fontSize: 16, color: '#1D5FA8' }}>{agentElapsedSec.toFixed(1)} s</strong>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={handleStopAgentReplan}>
+                <Square size={14} />
+                <span>Stop</span>
+              </button>
+            </div>
           </div>
         </section>
       )}
