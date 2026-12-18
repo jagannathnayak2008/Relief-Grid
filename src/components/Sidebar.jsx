@@ -1,0 +1,91 @@
+import React from 'react';
+import { NavLink, Link } from 'react-router-dom';
+import {
+  LayoutDashboard,
+  Cpu,
+  BarChart3,
+  Package,
+  SlidersHorizontal,
+  FileText,
+  ShieldAlert,
+  X,
+} from 'lucide-react';
+
+export const NAV_ITEMS = [
+  { to: '/dashboard', label: 'Command Dashboard', shortLabel: 'Dashboard', icon: LayoutDashboard },
+  { to: '/agents', label: 'Agent Control Centre', shortLabel: 'Agents', icon: Cpu },
+  { to: '/demand', label: 'Demand & Priority', shortLabel: 'Demand', icon: BarChart3 },
+  { to: '/resources', label: 'Resources & Logistics', shortLabel: 'Resources', icon: Package },
+  { to: '/what-if', label: 'What-if Simulator', shortLabel: 'What-if', icon: SlidersHorizontal },
+  { to: '/reports', label: 'Reports & History', shortLabel: 'Reports', icon: FileText },
+];
+
+export default function Sidebar({ mobileOpen, onCloseMobile }) {
+  return (
+    <>
+      <div
+        className={`drawer-backdrop ${mobileOpen ? 'open' : ''}`}
+        onClick={onCloseMobile}
+        aria-hidden="true"
+      />
+
+      <aside className={`sidebar ${mobileOpen ? 'open' : ''}`} aria-label="Primary navigation">
+        <div className="sidebar-brand" style={{ justifyContent: 'space-between' }}>
+          <Link to="/" className="header-left" onClick={onCloseMobile}>
+            <span className="sidebar-logo" aria-hidden="true">
+              <ShieldAlert size={20} />
+            </span>
+            <div>
+              <div className="sidebar-brand-title">ReliefGrid</div>
+              <div className="sidebar-brand-sub">Disaster Intelligence</div>
+            </div>
+          </Link>
+          {mobileOpen && (
+            <button
+              type="button"
+              className="mobile-menu-btn"
+              onClick={onCloseMobile}
+              aria-label="Close navigation menu"
+            >
+              <X size={18} />
+            </button>
+          )}
+        </div>
+
+        <nav className="sidebar-nav">
+          {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+            <NavLink
+              key={to}
+              to={to}
+              onClick={onCloseMobile}
+              className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+            >
+              <Icon size={18} aria-hidden="true" />
+              <span>{label}</span>
+            </NavLink>
+          ))}
+        </nav>
+
+        <div className="sidebar-footer">
+          <div style={{ fontWeight: 600, color: '#E2E8F0', marginBottom: 4 }}>
+            Human-in-the-loop active
+          </div>
+          <div>Illustrative simulation values, not real disaster data.</div>
+        </div>
+      </aside>
+
+      <nav className="mobile-bottom-nav" aria-label="Quick navigation">
+        {NAV_ITEMS.map(({ to, shortLabel, icon: Icon }) => (
+          <NavLink
+            key={to}
+            to={to}
+            className={({ isActive }) => `mobile-bottom-link ${isActive ? 'active' : ''}`}
+          >
+            <Icon size={17} aria-hidden="true" />
+            <span>{shortLabel}</span>
+          </NavLink>
+        ))}
+      </nav>
+    </>
+  );
+}

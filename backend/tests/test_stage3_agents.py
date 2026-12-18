@@ -1,0 +1,248 @@
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import httpx
+from fastapi.testclient import TestClient
+from google.adk.agents import LoopAgent, SequentialAgent
+
+from app.agents.pipeline import build_reliefgrid_pipeline, run_agent_pipeline
+from app.agents.tools import (
+    allocate_relief_resources,
+    approve_plan_and_exit_loop,
+    calculate_resource_demand,
+    calculate_zone_priorities,
+    find_available_routes,
+    get_disaster_scenario,
+    get_weather_context,
+    verify_relief_plan,
+)
+from app.agents.tracing import build_trace_from_events
+from app.db.run_store import LOCAL_STORE_PATH
+from app.engines.allocation_engine import allocate_relief_resources as engine_allocate
+from app.engines.demand_engine import calculate_resource_demand as engine_demand
+from app.engines.logistics_engine import find_available_routes as engine_routes
+from app.engines.scenario_service import load_scenario_by_id
+from app.engines.scoring_engine import calculate_zone_priorities as engine_priorities
+from app.main import app
+
+client = TestClient(app)
+
+
+def _fake_tool_context(initial_state=None):
+    return SimpleNamespace(
+        state=dict(initial_state or {}),
+        actions=SimpleNamespace(escalate=False, skip_summarization=False),
+    )
+
+
+def test_pipeline_order_and_loop_max_2():
+    pipeline = build_reliefgrid_pipeline("gemini-2.5-flash")
+    assert isinstance(pipeline, SequentialAgent)
+    names = [a.name for a in pipeline.sub_agents]
+    assert names == [
+        "orchestrator_planner",
+        "disaster_intelligence_agent",
+        "demand_agent",
+        "priority_agent",
+        "logistics_agent",
+        "allocate_review_loop",
+        "orchestrator_reporter",
+    ]
+    loop = pipeline.sub_agents[5]
+    assert isinstance(loop, LoopAgent)
+    assert loop.max_iterations == 2
+    assert [a.name for a in loop.sub_agents] == ["allocation_agent", "review_agent"]
+
+
+def test_allocation_strategies_and_real_round1_fail_round2_pass():
+    scenario = load_scenario_by_id("scn-kestrel-flood-01")
+    priorities = engine_priorities(scenario["zones"])
+    demand = engine_demand(scenario["zones"], days=2)
+    routes = engine_routes(scenario["zones"], scenario["warehouses"], scenario["roads"])
+
+    p_first = engine_allocate(
+        priorities["zones"], demand["byZone"], scenario["warehouses"], routes["byZone"], strategy="priority_first"
+    )
+    bal = engine_allocate(
+        priorities["zones"], demand["byZone"], scenario["warehouses"], routes["byZone"], strategy="balanced"
+    )
+    # priority_first starves Zone D (0 water), balanced guarantees >= 35% floor (28 water)
+    assert p_first["byZone"]["D"]["allocated"]["water"] == 0
+    assert bal["byZone"]["D"]["allocated"]["water"] >= 28
+
+    # End-to-end tool loop verification: Round 1 fails -> Round 2 passes
+    ctx = _fake_tool_context()
+    get_disaster_scenario("scn-kestrel-flood-01", ctx)
+    calculate_resource_demand(ctx)
+    calculate_zone_priorities(ctx)
+    find_available_routes(ctx)
+
+    r1_alloc = allocate_relief_resources("priority_first", ctx)
+    assert r1_alloc["round"] == 1
+    r1_verify = verify_relief_plan(ctx)
+    assert r1_verify["passed"] is False
+    assert "reachable_zones_fairness_floor" in r1_verify["failedChecks"]
+
+    r2_alloc = allocate_relief_resources("balanced", ctx)
+    assert r2_alloc["round"] == 2
+    r2_verify = verify_relief_plan(ctx)
+    assert r2_verify["passed"] is True
+    assert r2_verify["failedChecks"] == []
+
+    exit_res = approve_plan_and_exit_loop(ctx)
+    assert exit_res["loopExited"] is True
+    assert ctx.actions.escalate is True
+
+
+def test_weather_tool_success_timeout_and_failure():
+    ctx = _fake_tool_context()
+    ok_resp = MagicMock()
+    ok_resp.json.return_value = {
+        "current": {"time": "2026-12-18T05:00", "precipitation": 3.4, "rain": 3.4, "weather_code": 63, "wind_speed_10m": 12.1}
+    }
+    ok_resp.raise_for_status.return_value = None
+
+    with patch("app.agents.tools.httpx.Client") as mock_cls:
+        mock_cls.return_value.__enter__.return_value.get.return_value = ok_resp
+        res = get_weather_context(3.195, 101.69, ctx)
+        assert res["available"] is True
+        assert res["precipitationMm"] == 3.4
+        assert ctx.state["weather"]["available"] is True
+
+    # Timeout -> retries once (total 2 calls) and returns available=False
+    with patch("app.agents.tools.httpx.Client") as mock_cls:
+        get_mock = mock_cls.return_value.__enter__.return_value.get
+        get_mock.side_effect = httpx.ReadTimeout("timed out")
+        res_timeout = get_weather_context(3.195, 101.69, ctx)
+        assert get_mock.call_count == 2
+        assert res_timeout["available"] is False
+        assert "timed out" in res_timeout["error"]
+
+    # Generic HTTP error -> returns available=False without raising
+    with patch("app.agents.tools.httpx.Client") as mock_cls:
+        mock_cls.return_value.__enter__.return_value.get.side_effect = RuntimeError("DNS failure")
+        res_fail = get_weather_context(3.195, 101.69, ctx)
+        assert res_fail["available"] is False
+        assert "DNS failure" in res_fail["error"]
+
+
+def test_trace_builder_with_fake_adk_events():
+    fc = SimpleNamespace(id="call-1", name="allocate_relief_resources", args={"strategy": "priority_first"})
+    fr = SimpleNamespace(id="call-1", name="allocate_relief_resources", response={"round": 1, "note": "x" * 600})
+    ev_call = SimpleNamespace(
+        author="allocation_agent",
+        timestamp=1734500000.0,
+        content=SimpleNamespace(parts=[SimpleNamespace(text="Allocating round 1")]),
+        get_function_calls=lambda: [fc],
+        get_function_responses=lambda: [],
+    )
+    ev_resp = SimpleNamespace(
+        author="allocation_agent",
+        timestamp=1734500001.0,
+        content=None,
+        get_function_calls=lambda: [],
+        get_function_responses=lambda: [fr],
+    )
+    trace = build_trace_from_events([ev_call, ev_resp], step_timings_ms={"allocation_agent": 42}, retries_used=1)
+    assert len(trace) == 1
+    assert trace[0]["agent"] == "allocation_agent"
+    assert trace[0]["tool"] == "allocate_relief_resources"
+    assert trace[0]["arguments"] == {"strategy": "priority_first"}
+    assert len(trace[0]["observation"]) <= 400
+    assert trace[0]["status"] == "retried"
+    assert trace[0]["review_round"] == 1
+    assert trace[0]["duration_ms"] == 42
+
+
+def test_gemini_failure_retries_and_returns_degraded_fallback():
+    fake_settings = SimpleNamespace(is_gemini_configured=True, gemini_model="gemini-2.5-flash")
+    mock_exec = AsyncMock(side_effect=RuntimeError("503 Service Unavailable"))
+
+    with (
+        patch("app.agents.pipeline.get_settings", return_value=fake_settings),
+        patch("app.agents.pipeline._execute_adk_once", mock_exec),
+        patch("app.agents.pipeline.get_weather_context", return_value={"available": False, "error": "offline"}),
+    ):
+        res = asyncio.run(run_agent_pipeline("scn-kestrel-flood-01", "Prepare flood plan"))
+        assert mock_exec.call_count == 3  # initial + 2 retries
+        assert res["degraded"] is True
+        assert res["status"] == "degraded"
+        assert res["verification"]["passed"] is True
+        assert any("unavailable" in step["observation"].lower() for step in res["trace"])
+
+
+def test_review_failing_after_2_rounds_sets_needs_human_attention():
+    fake_settings = SimpleNamespace(is_gemini_configured=True, gemini_model="gemini-2.5-flash")
+    scenario = load_scenario_by_id("scn-kestrel-flood-01")
+    priorities = engine_priorities(scenario["zones"])
+    demand = engine_demand(scenario["zones"], days=2)
+    routes = engine_routes(scenario["zones"], scenario["warehouses"], scenario["roads"])
+    allocation = engine_allocate(priorities["zones"], demand["byZone"], scenario["warehouses"], routes["byZone"], strategy="priority_first")
+
+    fake_adk_out = {
+        "events": [],
+        "timings_ms": {},
+        "state": {
+            "scenario": scenario,
+            "priorities": priorities,
+            "demand": demand,
+            "routes": routes,
+            "allocation": allocation,
+            "fairness": {"minCoverage": 0.0, "maxCoverage": 1.0, "gap": 1.0, "underServedZones": []},
+            "verification": {"passed": False, "checks": [], "issues": ["Fairness floor unmet"], "inaccessibleZones": []},
+            "review_rounds": [{"round": 1, "passed": False}, {"round": 2, "passed": False}],
+            "step_plan": "1. Test",
+            "final_report": "Needs human review.",
+            "weather": {"available": True},
+        },
+    }
+
+    with (
+        patch("app.agents.pipeline.get_settings", return_value=fake_settings),
+        patch("app.agents.pipeline._execute_adk_once", AsyncMock(return_value=fake_adk_out)),
+    ):
+        res = asyncio.run(run_agent_pipeline("scn-kestrel-flood-01", "Test unresolved review"))
+        assert res["degraded"] is False
+        assert res["status"] == "needs_human_attention"
+
+
+def test_agent_run_and_get_run_endpoints_and_deterministic_plan_preserved():
+    if LOCAL_STORE_PATH.exists():
+        LOCAL_STORE_PATH.unlink()
+
+    with patch("app.agents.pipeline.get_weather_context", return_value={"available": True, "source": "open-meteo", "rainMm": 1.2}):
+        run_resp = client.post(
+            "/api/agent/run",
+            json={"scenario_id": "scn-kestrel-flood-01", "goal": "Prepare relief plan for Lower Delta"},
+        )
+    assert run_resp.status_code == 200
+    data = run_resp.json()
+    assert data["degraded"] is True  # No GEMINI_API_KEY in test env
+    assert data["verification"]["passed"] is True
+    assert data["weather"]["available"] is True
+    run_id = data["run_id"]
+
+    fetch_resp = client.get(f"/api/agent/runs/{run_id}")
+    assert fetch_resp.status_code == 200
+    assert fetch_resp.json()["run_id"] == run_id
+
+    list_resp = client.get("/api/agent/runs")
+    assert list_resp.status_code == 200
+    runs_list = list_resp.json()
+    assert isinstance(runs_list, list)
+    assert any(
+        r["id"] == run_id
+        and r["scenario"] == "scn-kestrel-flood-01"
+        and r["degraded"] is True
+        and r["verification_passed"] is True
+        for r in runs_list
+    )
+
+    assert client.get("/api/agent/runs/nonexistent").status_code == 404
+    assert client.post("/api/agent/run", json={"goal": "x" * 501}).status_code == 422
+
+    # POST /api/plan remains purely deterministic
+    det_resp = client.post("/api/plan", json={"scenario_id": "scn-kestrel-flood-01"})
+    assert det_resp.status_code == 200
+    assert det_resp.json()["plan"]["aiUsed"] is False

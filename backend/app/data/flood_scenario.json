@@ -1,0 +1,371 @@
+{
+  "simulationNotice": "Illustrative simulation values, not real disaster data",
+  "scenarios": [
+    {
+      "id": "scn-kestrel-flood-01",
+      "title": "Kestrel River Basin — Monsoon Flash Flood Simulation",
+      "basinName": "Kestrel River Basin (Simulated)",
+      "updatedAt": "2026-12-18T00:15:00Z",
+      "mapCenter": [3.195, 101.69],
+      "mapZoom": 12,
+      "zones": [
+        {
+          "id": "A",
+          "name": "Zone A — North Bank",
+          "shortName": "Zone A",
+          "lat": 3.226,
+          "lng": 101.682,
+          "population": 1000,
+          "severity": "High",
+          "severityScore": 82,
+          "vulnerability": "High",
+          "vulnerabilityScore": 76,
+          "accessScore": 68,
+          "radius": 760,
+          "waterDepthM": 1.8,
+          "notes": "Two riverside schools converted to temporary shelters; partial road inundation."
+        },
+        {
+          "id": "B",
+          "name": "Zone B — East Terrace",
+          "shortName": "Zone B",
+          "lat": 3.208,
+          "lng": 101.748,
+          "population": 500,
+          "severity": "Medium",
+          "severityScore": 54,
+          "vulnerability": "Low",
+          "vulnerabilityScore": 34,
+          "accessScore": 28,
+          "radius": 560,
+          "waterDepthM": 0.9,
+          "notes": "Elevated terrace; minor drainage overflow along eastern approach."
+        },
+        {
+          "id": "C",
+          "name": "Zone C — Lower Delta",
+          "shortName": "Zone C",
+          "lat": 3.164,
+          "lng": 101.706,
+          "population": 2000,
+          "severity": "Critical",
+          "severityScore": 96,
+          "vulnerability": "Critical",
+          "vulnerabilityScore": 92,
+          "accessScore": 84,
+          "radius": 980,
+          "waterDepthM": 2.7,
+          "notes": "Dense low-lying settlements with elderly care centre and clinic cut off by floodwater."
+        },
+        {
+          "id": "D",
+          "name": "Zone D — South Ridge",
+          "shortName": "Zone D",
+          "lat": 3.154,
+          "lng": 101.644,
+          "population": 800,
+          "severity": "Medium",
+          "severityScore": 58,
+          "vulnerability": "Moderate",
+          "vulnerabilityScore": 50,
+          "accessScore": 44,
+          "radius": 640,
+          "waterDepthM": 1.1,
+          "notes": "Power intermittent; primary road remains passable for light trucks."
+        },
+        {
+          "id": "E",
+          "name": "Zone E — West Basin",
+          "shortName": "Zone E",
+          "lat": 3.196,
+          "lng": 101.638,
+          "population": 1200,
+          "severity": "High",
+          "severityScore": 84,
+          "vulnerability": "High",
+          "vulnerabilityScore": 78,
+          "accessScore": 72,
+          "radius": 820,
+          "waterDepthM": 2.0,
+          "notes": "Rising tributary gauge; 1,200 residents awaiting potable water resupply."
+        }
+      ],
+      "warehouses": [
+        {
+          "id": "W1",
+          "name": "Warehouse W1 (North Depot)",
+          "location": "North Industrial Terrace",
+          "lat": 3.244,
+          "lng": 101.716,
+          "active": true,
+          "stock": { "water": 200, "food": 180, "medical": 90 }
+        },
+        {
+          "id": "W2",
+          "name": "Warehouse W2 (Central Hub)",
+          "location": "Central Logistics Yard",
+          "lat": 3.188,
+          "lng": 101.726,
+          "active": true,
+          "stock": { "water": 300, "food": 260, "medical": 140 }
+        },
+        {
+          "id": "W3",
+          "name": "Warehouse W3 (West Outpost)",
+          "location": "Western Foothills Depot",
+          "lat": 3.176,
+          "lng": 101.618,
+          "active": true,
+          "stock": { "water": 100, "food": 110, "medical": 60 }
+        }
+      ],
+      "roads": [
+        {
+          "id": "R1",
+          "from": "W1",
+          "to": "A",
+          "label": "W1 -> Zone A (North Causeway)",
+          "open": true,
+          "distanceKm": 4.2
+        },
+        {
+          "id": "R2",
+          "from": "W2",
+          "to": "C",
+          "label": "W2 -> Zone C (Delta Bridge)",
+          "open": true,
+          "distanceKm": 3.8
+        },
+        {
+          "id": "R3",
+          "from": "W2",
+          "to": "B",
+          "label": "W2 -> Zone B (East Highway)",
+          "open": true,
+          "distanceKm": 3.1
+        },
+        {
+          "id": "R4",
+          "from": "W3",
+          "to": "E",
+          "label": "W3 -> Zone E (West Bypass)",
+          "open": true,
+          "distanceKm": 3.5
+        },
+        {
+          "id": "R5",
+          "from": "W3",
+          "to": "D",
+          "label": "W3 -> Zone D (Ridge Road)",
+          "open": true,
+          "distanceKm": 3.9
+        },
+        {
+          "id": "R6",
+          "from": "W1",
+          "to": "C",
+          "label": "W1 -> Zone C (Riverfront Arterial)",
+          "open": true,
+          "distanceKm": 8.6
+        },
+        {
+          "id": "R7",
+          "from": "W1",
+          "to": "E",
+          "label": "W1 -> Zone E (Upper Valley Link)",
+          "open": true,
+          "distanceKm": 7.4
+        },
+        {
+          "id": "R8",
+          "from": "W3",
+          "to": "C",
+          "label": "W3 -> Zone C (Southern Embankment)",
+          "open": false,
+          "distanceKm": 9.2
+        }
+      ],
+      "alerts": [
+        {
+          "id": "ALT-01",
+          "severity": "Critical",
+          "zoneId": "C",
+          "title": "Zone C flood depth exceeded 2.5 m threshold",
+          "detail": "Lower Delta clinic reports backup generator at 4 hours remaining; 2,000 residents affected.",
+          "timestamp": "00:12 UTC"
+        },
+        {
+          "id": "ALT-02",
+          "severity": "High",
+          "zoneId": "E",
+          "title": "Tributary surge warning for Zone E",
+          "detail": "West Basin water intake offline; immediate potable water dispatch advised.",
+          "timestamp": "00:09 UTC"
+        },
+        {
+          "id": "ALT-03",
+          "severity": "High",
+          "zoneId": "A",
+          "title": "North Bank shelter occupancy at 92%",
+          "detail": "1,000 residents sheltered across two schools; medical kits prioritised.",
+          "timestamp": "00:05 UTC"
+        },
+        {
+          "id": "ALT-04",
+          "severity": "Medium",
+          "zoneId": "C",
+          "title": "Southern Embankment (R8) closed due to washout",
+          "detail": "Alternative routing via Delta Bridge (R2) or Riverfront Arterial (R6) required.",
+          "timestamp": "23:58 UTC"
+        }
+      ]
+    },
+    {
+      "id": "scn-kestrel-surge-02",
+      "title": "Kestrel River Basin — Peak Storm Surge Escalation (Simulated)",
+      "basinName": "Kestrel River Basin (Simulated)",
+      "updatedAt": "2026-12-18T01:00:00Z",
+      "mapCenter": [3.195, 101.69],
+      "mapZoom": 12,
+      "zones": [
+        {
+          "id": "A",
+          "name": "Zone A — North Bank",
+          "shortName": "Zone A",
+          "lat": 3.226,
+          "lng": 101.682,
+          "population": 1400,
+          "severity": "Critical",
+          "severityScore": 91,
+          "vulnerability": "High",
+          "vulnerabilityScore": 80,
+          "accessScore": 78,
+          "radius": 860,
+          "waterDepthM": 2.4,
+          "notes": "Upstream spillway release increased flood depth; shelter expansion active."
+        },
+        {
+          "id": "B",
+          "name": "Zone B — East Terrace",
+          "shortName": "Zone B",
+          "lat": 3.208,
+          "lng": 101.748,
+          "population": 650,
+          "severity": "Medium",
+          "severityScore": 60,
+          "vulnerability": "Low",
+          "vulnerabilityScore": 36,
+          "accessScore": 32,
+          "radius": 580,
+          "waterDepthM": 1.1,
+          "notes": "Receiving evacuees from lower riverfront blocks."
+        },
+        {
+          "id": "C",
+          "name": "Zone C — Lower Delta",
+          "shortName": "Zone C",
+          "lat": 3.164,
+          "lng": 101.706,
+          "population": 2200,
+          "severity": "Critical",
+          "severityScore": 98,
+          "vulnerability": "Critical",
+          "vulnerabilityScore": 94,
+          "accessScore": 90,
+          "radius": 1020,
+          "waterDepthM": 3.1,
+          "notes": "Delta Bridge flooded; requires Riverfront Arterial detour from North Depot."
+        },
+        {
+          "id": "D",
+          "name": "Zone D — South Ridge",
+          "shortName": "Zone D",
+          "lat": 3.154,
+          "lng": 101.644,
+          "population": 850,
+          "severity": "High",
+          "severityScore": 72,
+          "vulnerability": "Moderate",
+          "vulnerabilityScore": 55,
+          "accessScore": 52,
+          "radius": 680,
+          "waterDepthM": 1.5,
+          "notes": "Landslide watch along western ridge slope."
+        },
+        {
+          "id": "E",
+          "name": "Zone E — West Basin",
+          "shortName": "Zone E",
+          "lat": 3.196,
+          "lng": 101.638,
+          "population": 1350,
+          "severity": "High",
+          "severityScore": 86,
+          "vulnerability": "High",
+          "vulnerabilityScore": 81,
+          "accessScore": 75,
+          "radius": 860,
+          "waterDepthM": 2.2,
+          "notes": "Continued municipal water outage; high demand for medical kits."
+        }
+      ],
+      "warehouses": [
+        {
+          "id": "W1",
+          "name": "Warehouse W1 (North Depot)",
+          "location": "North Industrial Terrace",
+          "lat": 3.244,
+          "lng": 101.716,
+          "active": true,
+          "stock": { "water": 240, "food": 200, "medical": 100 }
+        },
+        {
+          "id": "W2",
+          "name": "Warehouse W2 (Central Hub)",
+          "location": "Central Logistics Yard",
+          "lat": 3.188,
+          "lng": 101.726,
+          "active": false,
+          "stock": { "water": 300, "food": 260, "medical": 140 }
+        },
+        {
+          "id": "W3",
+          "name": "Warehouse W3 (West Outpost)",
+          "location": "Western Foothills Depot",
+          "lat": 3.176,
+          "lng": 101.618,
+          "active": true,
+          "stock": { "water": 140, "food": 130, "medical": 70 }
+        }
+      ],
+      "roads": [
+        { "id": "R1", "from": "W1", "to": "A", "label": "W1 -> Zone A (North Causeway)", "open": true, "distanceKm": 4.2 },
+        { "id": "R2", "from": "W2", "to": "C", "label": "W2 -> Zone C (Delta Bridge)", "open": false, "distanceKm": 3.8 },
+        { "id": "R3", "from": "W2", "to": "B", "label": "W2 -> Zone B (East Highway)", "open": true, "distanceKm": 3.1 },
+        { "id": "R4", "from": "W3", "to": "E", "label": "W3 -> Zone E (West Bypass)", "open": true, "distanceKm": 3.5 },
+        { "id": "R5", "from": "W3", "to": "D", "label": "W3 -> Zone D (Ridge Road)", "open": true, "distanceKm": 3.9 },
+        { "id": "R6", "from": "W1", "to": "C", "label": "W1 -> Zone C (Riverfront Arterial)", "open": true, "distanceKm": 8.6 },
+        { "id": "R7", "from": "W1", "to": "E", "label": "W1 -> Zone E (Upper Valley Link)", "open": true, "distanceKm": 7.4 },
+        { "id": "R8", "from": "W3", "to": "C", "label": "W3 -> Zone C (Southern Embankment)", "open": false, "distanceKm": 9.2 }
+      ],
+      "alerts": [
+        {
+          "id": "ALT-101",
+          "severity": "Critical",
+          "zoneId": "C",
+          "title": "Delta Bridge (R2) submerged & Warehouse W2 offline",
+          "detail": "Central Hub power Substation flooded; Zone C must be rerouted from North Depot (W1).",
+          "timestamp": "00:55 UTC"
+        },
+        {
+          "id": "ALT-102",
+          "severity": "Critical",
+          "zoneId": "A",
+          "title": "Zone A upgraded to Critical after spillway surge",
+          "detail": "Affected residents increased to 1,400 across 3 emergency shelters.",
+          "timestamp": "00:48 UTC"
+        }
+      ]
+    }
+  ]
+}
