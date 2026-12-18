@@ -17,6 +17,20 @@ import ApprovalBanner from '../components/ApprovalBanner';
 import PriorityBadge from '../components/PriorityBadge';
 import EmptyState from '../components/EmptyState';
 
+function formatFriendlyDegradedMessage(rawMsg) {
+  const text = String(rawMsg || '').trim();
+  if (!text) {
+    return 'AI quota reached. Showing the verified deterministic plan.';
+  }
+  if (/resource.?exhausted|429|quota|rate.?limit/i.test(text)) {
+    return 'AI quota reached. Showing the verified deterministic plan.';
+  }
+  if (/Error\)|Exception\)|unavailable|\(.*Error.*\)/i.test(text)) {
+    return 'AI service unavailable. Showing the verified deterministic plan.';
+  }
+  return text;
+}
+
 export default function AgentControl({ onToast }) {
   const {
     scenarioId,
@@ -141,17 +155,6 @@ export default function AgentControl({ onToast }) {
               <span>Load last saved run</span>
             </button>
           )}
-          {runLoading ? (
-            <button type="button" className="btn btn-secondary" onClick={stopAgentRun}>
-              <Square size={15} />
-              <span>Stop</span>
-            </button>
-          ) : (
-            <button type="button" className="btn btn-primary" onClick={handleRun}>
-              <Play size={16} />
-              <span>Run Agents</span>
-            </button>
-          )}
         </div>
       </div>
 
@@ -171,15 +174,22 @@ export default function AgentControl({ onToast }) {
             onChange={(e) => setGoalText(e.target.value)}
             placeholder="Prepare a relief plan for the flood"
           />
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={handleRun}
-            disabled={runLoading}
-          >
-            <Play size={15} />
-            <span>{runLoading ? `Running (${elapsedSec.toFixed(1)}s)...` : 'Run'}</span>
-          </button>
+          {runLoading ? (
+            <button type="button" className="btn btn-secondary" onClick={stopAgentRun}>
+              <Square size={15} />
+              <span>Stop ({elapsedSec.toFixed(1)}s)</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={handleRun}
+              disabled={runLoading}
+            >
+              <Play size={15} />
+              <span>Run</span>
+            </button>
+          )}
         </div>
       </section>
 
@@ -232,8 +242,6 @@ export default function AgentControl({ onToast }) {
         <EmptyState
           title="No plan yet, generate one"
           description="Enter a goal above and click Run to execute the multi-agent pipeline on the live backend."
-          actionLabel="Run Agents"
-          onAction={handleRun}
         />
       )}
 
@@ -245,11 +253,31 @@ export default function AgentControl({ onToast }) {
               className="card"
               style={{ marginBottom: 20, borderColor: '#FCD34D', background: '#FFFBEB' }}
             >
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
-                <AlertTriangle size={18} color="#D97706" style={{ marginTop: 2 }} />
-                <div style={{ fontSize: 13, color: '#1E293B' }}>
-                  <strong>Degraded Mode Active:</strong> {latestRun.message}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 12,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+                  <AlertTriangle size={18} color="#D97706" style={{ marginTop: 2, flexShrink: 0 }} />
+                  <div style={{ fontSize: 13, color: '#1E293B' }}>
+                    <strong>Degraded Mode Active:</strong>{' '}
+                    {formatFriendlyDegradedMessage(latestRun.message)}
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={handleRun}
+                  disabled={runLoading}
+                >
+                  <RefreshCw size={14} />
+                  <span>Retry with AI</span>
+                </button>
               </div>
             </section>
           )}
@@ -361,10 +389,10 @@ export default function AgentControl({ onToast }) {
                   <CloudRain size={18} color="#0F766E" />
                   <h2 className="card-title">Weather Context (Open-Meteo)</h2>
                 </div>
-                <PriorityBadge
-                  level={weather?.available ? 'Low' : 'Medium'}
-                  label={weather?.available ? 'Live Weather' : 'Unavailable'}
-                />
+                <span className={`status-chip ${weather?.available ? 'status-chip--live' : 'status-chip--amber'}`}>
+                  <span className="status-chip__dot" aria-hidden="true" />
+                  <span>{weather?.available ? 'Live data' : 'Unavailable'}</span>
+                </span>
               </div>
               {weather?.available ? (
                 <div style={{ fontSize: 13, color: '#334155', lineHeight: 1.7 }}>
@@ -375,21 +403,33 @@ export default function AgentControl({ onToast }) {
                     <div style={{ marginTop: 6, paddingTop: 6, borderTop: '1px solid #E2E8F0' }}>
                       {riverDischarge.available && riverDischarge.data ? (
                         <div>
-                          River discharge (Open-Meteo Flood):{' '}
-                          <strong>
-                            {riverDischarge.data.todayDischarge ?? 'N/A'} {riverDischarge.data.unit}
-                          </strong>{' '}
-                          · 7-day peak:{' '}
-                          <strong>
-                            {riverDischarge.data.peak7DayDischarge ?? 'N/A'} {riverDischarge.data.unit}
-                          </strong>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                            <span>
+                              River discharge (Open-Meteo Flood):{' '}
+                              <strong>
+                                {riverDischarge.data.todayDischarge ?? 'N/A'} {riverDischarge.data.unit}
+                              </strong>{' '}
+                              · 7-day peak:{' '}
+                              <strong>
+                                {riverDischarge.data.peak7DayDischarge ?? 'N/A'} {riverDischarge.data.unit}
+                              </strong>
+                            </span>
+                            <span className="status-chip status-chip--live">
+                              <span className="status-chip__dot" aria-hidden="true" />
+                              <span>Live data</span>
+                            </span>
+                          </div>
                           <div style={{ fontSize: 12, color: '#64748B' }}>
                             Live context only; flood gauges are independent.
                           </div>
                         </div>
                       ) : (
-                        <div style={{ fontSize: 12, color: '#64748B' }}>
-                          River discharge API unavailable ({riverDischarge.error || 'offline'}).
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 12, color: '#64748B' }}>
+                          <span>River discharge API unavailable ({riverDischarge.error || 'offline'}).</span>
+                          <span className="status-chip status-chip--amber">
+                            <span className="status-chip__dot" aria-hidden="true" />
+                            <span>Unavailable</span>
+                          </span>
                         </div>
                       )}
                     </div>

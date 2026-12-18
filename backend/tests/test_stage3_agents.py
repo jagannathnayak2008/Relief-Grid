@@ -492,6 +492,211 @@ def test_agent_duration_measures_full_turn_including_model_time_and_note_source(
     assert trace[3]["review_round"] == 2
     assert trace[3]["agentDurationMs"] == 1300  # Turn 4 only
 
+    from pathlib import Path
+
     root = Path(__file__).resolve().parents[2]
     assert "System note:" in (root / "frontend" / "src" / "components" / "AgentCard.jsx").read_text(encoding="utf-8")
     assert "System note:" in (root / "frontend" / "src" / "components" / "AgentTrace.jsx").read_text(encoding="utf-8")
+
+
+def _sample_success_adk_out():
+    scenario = load_scenario_by_id("scn-kestrel-flood-01")
+    priorities = engine_priorities(scenario["zones"])
+    demand = engine_demand(scenario["zones"], days=2)
+    routes = engine_routes(scenario["zones"], scenario["warehouses"], scenario["roads"])
+    allocation = engine_allocate(
+        priorities["zones"],
+        demand["byZone"],
+        scenario["warehouses"],
+        routes["byZone"],
+        strategy="balanced",
+    )
+    ev = SimpleNamespace(
+        author="orchestrator_reporter",
+        timestamp=1734500005.0,
+        content=SimpleNamespace(parts=[SimpleNamespace(text="Plan ready for human review.")]),
+        get_function_calls=lambda: [],
+        get_function_responses=lambda: [],
+    )
+    return {
+        "events": [ev],
+        "timings_ms": {"orchestrator_reporter": 500},
+        "run_started_at": 1734500004.5,
+        "state": {
+            "scenario": scenario,
+            "priorities": priorities,
+            "demand": demand,
+            "routes": routes,
+            "allocation": allocation,
+            "fairness": {"minCoverage": 0.4, "maxCoverage": 0.9, "gap": 0.5, "underServedZones": []},
+            "verification": {"passed": True, "checks": [], "issues": [], "inaccessibleZones": []},
+            "review_rounds": [{"round": 1, "strategy": "balanced", "passed": True, "issues": [], "checks": []}],
+            "step_plan": "1. Load scenario -> 2. Demand -> 3. Priority -> 4. Logistics -> 5. Allocate -> 6. Verify",
+            "final_report": "Verified balanced plan ready for human review.",
+            "weather": {"available": True},
+        },
+    }
+
+
+def test_rate_limit_429_retries_with_capped_delay_and_trace_entries():
+    class _Fake429Error(Exception):
+        def __init__(self, msg, retry_delay=None):
+            super().__init__(msg)
+            self.code = 429
+            self.status = "RESOURCE_EXHAUSTED"
+            self.details = {"error": {"details": [{"retryDelay": retry_delay}]}} if retry_delay else {}
+
+    fake_settings = SimpleNamespace(
+        is_gemini_configured=True,
+        gemini_model="gemini-3-flash-preview",
+        gemini_fallback_model="gemini-2.5-flash-lite",
+        gemini_thinking_budget=0,
+    )
+    mock_sleep = AsyncMock()
+    mock_exec = AsyncMock(
+        side_effect=[
+            _Fake429Error("429 RESOURCE_EXHAUSTED", retry_delay="45s"),
+            _Fake429Error("429 RESOURCE_EXHAUSTED. Please retry in 8.4s."),
+            _sample_success_adk_out(),
+        ]
+    )
+
+    with (
+        patch("app.agents.pipeline.get_settings", return_value=fake_settings),
+        patch("app.agents.pipeline._execute_adk_once", mock_exec),
+        patch("app.agents.pipeline.asyncio.sleep", mock_sleep),
+    ):
+        res = asyncio.run(run_agent_pipeline("scn-kestrel-flood-01", "Plan flood relief"))
+
+    assert res["degraded"] is False
+    assert mock_exec.call_count == 3
+    assert [call.args[0] for call in mock_sleep.call_args_list] == [20, 9]
+    retried_steps = [s for s in res["trace"] if s["status"] == "retried"]
+    assert len(retried_steps) >= 2
+    assert retried_steps[0]["observation"] == "Rate limited, retrying in 20 s"
+    assert retried_steps[1]["observation"] == "Rate limited, retrying in 9 s"
+    assert [s["step"] for s in res["trace"]] == list(range(1, len(res["trace"]) + 1))
+
+
+def test_fallback_model_used_once_after_primary_rate_limited():
+    class _ResourceExhaustedError(Exception):
+        code = 429
+        status = "RESOURCE_EXHAUSTED"
+
+    fake_settings = SimpleNamespace(
+        is_gemini_configured=True,
+        gemini_model="gemini-3-flash-preview",
+        gemini_fallback_model="gemini-2.5-flash-lite",
+        gemini_thinking_budget=0,
+    )
+    mock_sleep = AsyncMock()
+    success_out = _sample_success_adk_out()
+
+    async def _side_effect(**kwargs):
+        if kwargs.get("model_name") == "gemini-3-flash-preview":
+            raise _ResourceExhaustedError("429 RESOURCE_EXHAUSTED. Please retry in 3s.")
+        return success_out
+
+    mock_exec = AsyncMock(side_effect=_side_effect)
+
+    with (
+        patch("app.agents.pipeline.get_settings", return_value=fake_settings),
+        patch("app.agents.pipeline._execute_adk_once", mock_exec),
+        patch("app.agents.pipeline.asyncio.sleep", mock_sleep),
+    ):
+        res = asyncio.run(run_agent_pipeline("scn-kestrel-flood-01", "Plan flood relief"))
+
+    assert res["degraded"] is False
+    assert mock_exec.call_count == 4  # 3 on primary + 1 on fallback
+    assert [c.kwargs["model_name"] for c in mock_exec.call_args_list] == [
+        "gemini-3-flash-preview",
+        "gemini-3-flash-preview",
+        "gemini-3-flash-preview",
+        "gemini-2.5-flash-lite",
+    ]
+    assert any(s["status"] == "retried" and "Rate limited, retrying in 3 s" in s["observation"] for s in res["trace"])
+
+
+def test_single_run_guard_rejects_concurrent_pipeline_run():
+    from app.agents.pipeline import PipelineBusyError
+
+    fake_settings = SimpleNamespace(
+        is_gemini_configured=True,
+        gemini_model="gemini-3-flash-preview",
+        gemini_fallback_model="",
+        gemini_thinking_budget=0,
+    )
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def _slow_exec(**_kwargs):
+        started.set()
+        await release.wait()
+        return _sample_success_adk_out()
+
+    async def _run_concurrent():
+        first = asyncio.create_task(run_agent_pipeline("scn-kestrel-flood-01", "First run"))
+        await started.wait()
+        try:
+            second_resp = client.post(
+                "/api/agent/run",
+                json={"scenario_id": "scn-kestrel-flood-01", "goal": "Double click run"},
+            )
+            assert second_resp.status_code == 409
+            assert "already in progress" in second_resp.json()["detail"].lower()
+            try:
+                await run_agent_pipeline("scn-kestrel-flood-01", "Direct concurrent call")
+                assert False, "Expected PipelineBusyError"
+            except PipelineBusyError:
+                pass
+        finally:
+            release.set()
+        first_res = await first
+        assert first_res["degraded"] is False
+
+    with (
+        patch("app.agents.pipeline.get_settings", return_value=fake_settings),
+        patch("app.agents.pipeline._execute_adk_once", side_effect=_slow_exec),
+    ):
+        asyncio.run(_run_concurrent())
+
+
+def test_friendly_quota_message_hides_internal_exception_class_and_ui_updates():
+    class _ResourceExhaustedError(Exception):
+        code = 429
+        status = "RESOURCE_EXHAUSTED"
+
+    fake_settings = SimpleNamespace(
+        is_gemini_configured=True,
+        gemini_model="gemini-3-flash-preview",
+        gemini_fallback_model="gemini-2.5-flash-lite",
+        gemini_thinking_budget=0,
+    )
+    mock_sleep = AsyncMock()
+    mock_exec = AsyncMock(side_effect=_ResourceExhaustedError("429 RESOURCE_EXHAUSTED. Please retry in 25s."))
+
+    with (
+        patch("app.agents.pipeline.get_settings", return_value=fake_settings),
+        patch("app.agents.pipeline._execute_adk_once", mock_exec),
+        patch("app.agents.pipeline.asyncio.sleep", mock_sleep),
+        patch("app.agents.pipeline.get_weather_context", return_value={"available": False, "error": "offline"}),
+        patch("app.agents.pipeline.get_river_discharge", return_value={"available": False, "source": "open-meteo-flood", "fetched_at": "2026-12-18T10:00:00Z", "error": "offline"}),
+    ):
+        res = asyncio.run(run_agent_pipeline("scn-kestrel-flood-01", "Quota exhaustion test"))
+
+    assert res["degraded"] is True
+    assert res["message"] == "AI quota reached. Showing the verified deterministic plan."
+    assert "_ResourceExhaustedError" not in res["message"]
+    for step in res["trace"]:
+        assert "_ResourceExhaustedError" not in (step.get("observation") or "")
+        assert "_ResourceExhaustedError" not in (step.get("note") or "")
+
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    header_src = (root / "frontend" / "src" / "components" / "Header.jsx").read_text(encoding="utf-8")
+    agent_ctl_src = (root / "frontend" / "src" / "pages" / "AgentControl.jsx").read_text(encoding="utf-8")
+    assert "Live data" not in header_src
+    assert "Load last saved run" not in header_src
+    assert "Retry with AI" in agent_ctl_src
+    assert "Load last saved run" in agent_ctl_src

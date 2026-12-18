@@ -2,6 +2,8 @@
 
 import asyncio
 import logging
+import math
+import re
 import time
 import uuid
 from datetime import datetime, timezone
@@ -32,6 +34,97 @@ from app.engines.scenario_service import (
 )
 
 logger = logging.getLogger(__name__)
+
+MAX_RATE_LIMIT_WAIT_SECONDS = 20
+FRIENDLY_QUOTA_MESSAGE = "AI quota reached. Showing the verified deterministic plan."
+FRIENDLY_UNAVAILABLE_MESSAGE = "AI service unavailable. Showing the verified deterministic plan."
+
+_PIPELINE_IN_PROGRESS = False
+
+
+class PipelineBusyError(Exception):
+    """Raised when a second concurrent agent run is attempted while one is already active."""
+
+
+def _is_rate_limit_error(exc: Exception) -> bool:
+    code = getattr(exc, "code", None)
+    status = str(getattr(exc, "status", "") or "").upper()
+    msg = str(exc).lower()
+    cls_name = type(exc).__name__.lower()
+    if code == 429 or "RESOURCE_EXHAUSTED" in status or "resourceexhausted" in cls_name:
+        return True
+    return any(tok in msg for tok in ("429", "resource_exhausted", "resource exhausted", "rate limit", "quota"))
+
+
+def _is_transient_gemini_error(exc: Exception) -> bool:
+    if _is_rate_limit_error(exc):
+        return True
+    code = getattr(exc, "code", None)
+    if code in (429, 503):
+        return True
+    msg = str(exc).lower()
+    return any(
+        token in msg
+        for token in ("503", "unavailable", "overloaded", "timeout", "timed out")
+    )
+
+
+def _find_retry_delay_value(obj: Any) -> Optional[float]:
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if str(k).lower() in ("retrydelay", "retry_delay", "retry_after", "retryafter"):
+                if isinstance(v, (int, float)):
+                    return float(v)
+                if isinstance(v, str):
+                    m = re.search(r"(\d+(?:\.\d+)?)", v)
+                    if m:
+                        return float(m.group(1))
+                if isinstance(v, dict) and "seconds" in v:
+                    try:
+                        return float(v["seconds"])
+                    except (TypeError, ValueError):
+                        pass
+            nested = _find_retry_delay_value(v)
+            if nested is not None:
+                return nested
+    elif isinstance(obj, (list, tuple)):
+        for item in obj:
+            nested = _find_retry_delay_value(item)
+            if nested is not None:
+                return nested
+    return None
+
+
+def _extract_retry_delay_seconds(exc: Exception, attempt: int) -> int:
+    """Extract retry delay seconds from a 429/RESOURCE_EXHAUSTED error and cap at 20 seconds."""
+    details = getattr(exc, "details", None)
+    parsed = _find_retry_delay_value(details) if details is not None else None
+    if parsed is None:
+        text = str(exc)
+        for pattern in (
+            r"retryDelay['\"]?\s*[:=]\s*['\"]?(\d+(?:\.\d+)?)s?",
+            r"retry\s+in\s+(\d+(?:\.\d+)?)\s*(?:s|sec|seconds)?",
+            r"retry[_-]?after['\"]?\s*[:=]\s*(\d+(?:\.\d+)?)",
+        ):
+            m = re.search(pattern, text, re.IGNORECASE)
+            if m:
+                parsed = float(m.group(1))
+                break
+    if parsed is None or parsed <= 0:
+        parsed = float(5 * (attempt + 1))
+    return min(MAX_RATE_LIMIT_WAIT_SECONDS, max(1, math.ceil(parsed)))
+
+
+def _prepend_retry_steps(
+    trace: List[Dict[str, Any]],
+    retry_entries: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    if not retry_entries:
+        return trace
+    combined = [*retry_entries, *trace]
+    for idx, entry in enumerate(combined, start=1):
+        entry["step"] = idx
+    return combined
 
 
 def build_reliefgrid_pipeline(
@@ -68,14 +161,6 @@ def build_reliefgrid_pipeline(
             review_loop,
             agents["orchestrator_reporter"],
         ],
-    )
-
-
-def _is_transient_gemini_error(exc: Exception) -> bool:
-    msg = str(exc).lower()
-    return any(
-        token in msg
-        for token in ("503", "429", "resource exhausted", "unavailable", "rate limit", "timeout", "timed out")
     )
 
 
@@ -225,13 +310,13 @@ def _record_review_audit_events(run_id: str, review_rounds: List[Dict[str, Any]]
             )
 
 
-async def run_agent_pipeline(
+async def _run_agent_pipeline_inner(
     scenario_id: Optional[str] = None,
     goal: str = "Prepare a coordinated flood relief plan",
     changes: Optional[List[Dict[str, Any]]] = None,
     baseline_run_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Run the Stage 3/5 ADK agentic workflow (or replanning against `baseline_run_id`)."""
+    """Execute the Stage 3/5 ADK agentic workflow (or replanning against `baseline_run_id`)."""
     settings = get_settings()
     baseline_run: Optional[Dict[str, Any]] = None
     baseline_plan: Optional[Dict[str, Any]] = None
@@ -269,9 +354,108 @@ async def run_agent_pipeline(
         )
 
     retries_used = 0
+    retry_trace_entries: List[Dict[str, Any]] = []
     fallback_reason: Optional[str] = None
+    last_exc: Optional[Exception] = None
+
+    def _build_success_result(adk_out: Dict[str, Any], used_model: str) -> Dict[str, Any]:
+        state = adk_out["state"]
+        trace = build_trace_from_events(
+            adk_out["events"],
+            step_timings_ms=adk_out["timings_ms"],
+            retries_used=retries_used,
+            run_started_at=adk_out.get("run_started_at"),
+        )
+        trace = _prepend_retry_steps(trace, retry_trace_entries)
+        plan_zones = state.get("plan_zones") or assemble_plan_zones(state)
+        metrics = state.get("metrics") or dict(state["allocation"]["metrics"])
+        metrics["routes"] = state["routes"]["openRoutesCount"]
+        metrics["totalRoads"] = state["routes"]["totalRoadsCount"]
+        metrics["inaccessibleZonesCount"] = len(state["routes"]["inaccessibleZones"])
+
+        verification = state["verification"]
+        review_rounds = state.get("review_rounds") or []
+        status = "completed" if verification.get("passed") else "needs_human_attention"
+        step_plan = str(state.get("step_plan", "")).strip()
+        report = str(state.get("final_report", "")).strip()
+
+        plan_obj = {
+            "id": f"plan-{uuid.uuid4().hex[:8]}",
+            "scenarioId": scenario["id"],
+            "name": f"Agent Plan — {scenario.get('basinName', scenario['id'])}",
+            "status": "Draft",
+            "goal": goal,
+            "generatedAt": datetime.now(timezone.utc).isoformat(),
+            "simulationNotice": scenario.get("simulationNotice"),
+            "isSimulated": True,
+            "aiUsed": True,
+            "engineMode": "google_adk_gemini",
+            "zones": plan_zones,
+            "metrics": metrics,
+            "fairness": state["fairness"],
+            "verification": verification,
+            "inaccessibleZones": state["routes"]["inaccessibleZones"],
+            "report": report,
+        }
+
+        diff = None
+        facts = None
+        explanation = None
+        change_detection = state.get("change_detection")
+        if baseline_plan:
+            if changes and not change_detection:
+                change_detection = detect_scenario_changes(baseline_plan, changes, state.get("scenario"))
+            comp = compare_plans(
+                baseline_plan,
+                plan_obj,
+                applied_changes=applied_notes or (change_detection or {}).get("changedInputs"),
+            )
+            diff = comp["diff"]
+            facts = comp["facts"]
+            explanation = generate_grounded_explanation(facts, used_model, use_gemini=True)
+
+        result = {
+            "run_id": run_id,
+            "status": status,
+            "step_plan": step_plan,
+            "trace": trace,
+            "review_rounds": review_rounds,
+            "plan": plan_obj,
+            "fairness": state["fairness"],
+            "verification": verification,
+            "report": report,
+            "weather": state.get("weather") or {"available": False},
+            "river_discharge": state.get("river_discharge"),
+            "degraded": False,
+            "message": (
+                "Completed multi-agent run."
+                if status == "completed"
+                else "Review still failing after 2 rounds; human attention required before approval."
+            ),
+            "baseline_summary": baseline_summary,
+            "diff": diff,
+            "facts": facts,
+            "explanation": explanation,
+            "change_detection": change_detection,
+        }
+        save_agent_run(result, scenario["id"])
+        _record_review_audit_events(run_id, review_rounds)
+        append_audit_event(
+            event_type="plan_generated",
+            actor="reliefgrid_orchestrator",
+            detail=f"Generated plan {plan_obj['id']} (verification passed={verification.get('passed')}).",
+            run_id=run_id,
+            risk_level="low",
+        )
+        return result
+
+    required = ("priorities", "demand", "routes", "allocation", "fairness", "verification")
 
     if settings.is_gemini_configured:
+        primary_model = settings.gemini_model
+        fallback_model = (getattr(settings, "gemini_fallback_model", "") or "").strip()
+        thinking_budget = getattr(settings, "gemini_thinking_budget", 0)
+
         for attempt in range(3):
             try:
                 adk_out = await _execute_adk_once(
@@ -279,120 +463,104 @@ async def run_agent_pipeline(
                     goal=goal,
                     changes=changes,
                     baseline_plan=baseline_plan,
-                    model_name=settings.gemini_model,
-                    thinking_budget=getattr(settings, "gemini_thinking_budget", 0),
+                    model_name=primary_model,
+                    thinking_budget=thinking_budget,
                 )
                 state = adk_out["state"]
-                required = ("priorities", "demand", "routes", "allocation", "fairness", "verification")
                 if all(k in state for k in required):
-                    trace = build_trace_from_events(
-                        adk_out["events"],
-                        step_timings_ms=adk_out["timings_ms"],
-                        retries_used=retries_used,
-                        run_started_at=adk_out.get("run_started_at"),
-                    )
-                    plan_zones = state.get("plan_zones") or assemble_plan_zones(state)
-                    metrics = state.get("metrics") or dict(state["allocation"]["metrics"])
-                    metrics["routes"] = state["routes"]["openRoutesCount"]
-                    metrics["totalRoads"] = state["routes"]["totalRoadsCount"]
-                    metrics["inaccessibleZonesCount"] = len(state["routes"]["inaccessibleZones"])
-
-                    verification = state["verification"]
-                    review_rounds = state.get("review_rounds") or []
-                    status = "completed" if verification.get("passed") else "needs_human_attention"
-                    step_plan = str(state.get("step_plan", "")).strip()
-                    report = str(state.get("final_report", "")).strip()
-
-                    plan_obj = {
-                        "id": f"plan-{uuid.uuid4().hex[:8]}",
-                        "scenarioId": scenario["id"],
-                        "name": f"Agent Plan — {scenario.get('basinName', scenario['id'])}",
-                        "status": "Draft",
-                        "goal": goal,
-                        "generatedAt": datetime.now(timezone.utc).isoformat(),
-                        "simulationNotice": scenario.get("simulationNotice"),
-                        "isSimulated": True,
-                        "aiUsed": True,
-                        "engineMode": "google_adk_gemini",
-                        "zones": plan_zones,
-                        "metrics": metrics,
-                        "fairness": state["fairness"],
-                        "verification": verification,
-                        "inaccessibleZones": state["routes"]["inaccessibleZones"],
-                        "report": report,
-                    }
-
-                    diff = None
-                    facts = None
-                    explanation = None
-                    change_detection = state.get("change_detection")
-                    if baseline_plan:
-                        if changes and not change_detection:
-                            change_detection = detect_scenario_changes(baseline_plan, changes, state.get("scenario"))
-                        comp = compare_plans(
-                            baseline_plan,
-                            plan_obj,
-                            applied_changes=applied_notes or (change_detection or {}).get("changedInputs"),
-                        )
-                        diff = comp["diff"]
-                        facts = comp["facts"]
-                        explanation = generate_grounded_explanation(facts, settings.gemini_model, use_gemini=True)
-
-                    result = {
-                        "run_id": run_id,
-                        "status": status,
-                        "step_plan": step_plan,
-                        "trace": trace,
-                        "review_rounds": review_rounds,
-                        "plan": plan_obj,
-                        "fairness": state["fairness"],
-                        "verification": verification,
-                        "report": report,
-                        "weather": state.get("weather") or {"available": False},
-                        "river_discharge": state.get("river_discharge"),
-                        "degraded": False,
-                        "message": (
-                            "Completed multi-agent run."
-                            if status == "completed"
-                            else "Review still failing after 2 rounds; human attention required before approval."
-                        ),
-                        "baseline_summary": baseline_summary,
-                        "diff": diff,
-                        "facts": facts,
-                        "explanation": explanation,
-                        "change_detection": change_detection,
-                    }
-                    save_agent_run(result, scenario["id"])
-                    _record_review_audit_events(run_id, review_rounds)
-                    append_audit_event(
-                        event_type="plan_generated",
-                        actor="reliefgrid_orchestrator",
-                        detail=f"Generated plan {plan_obj['id']} (verification passed={verification.get('passed')}).",
-                        run_id=run_id,
-                        risk_level="low",
-                    )
-                    return result
-
-                fallback_reason = "ADK pipeline did not populate all required engine outputs; returned deterministic fallback."
+                    return _build_success_result(adk_out, primary_model)
+                fallback_reason = FRIENDLY_UNAVAILABLE_MESSAGE
                 break
             except Exception as exc:
+                last_exc = exc
+                logger.warning(
+                    "Gemini execution error (%s, code=%s) on model=%s (attempt %d/3)",
+                    type(exc).__name__,
+                    getattr(exc, "code", None),
+                    primary_model,
+                    attempt + 1,
+                )
                 if _is_transient_gemini_error(exc) and attempt < 2:
                     retries_used += 1
-                    logger.warning("Transient Gemini error (attempt %d/3): %s", attempt + 1, exc)
-                    await asyncio.sleep(0.8 * (attempt + 1))
+                    if _is_rate_limit_error(exc):
+                        wait_s = _extract_retry_delay_seconds(exc, attempt)
+                        retry_trace_entries.append(
+                            {
+                                "step": len(retry_trace_entries) + 1,
+                                "agent": "reliefgrid_orchestrator",
+                                "tool": "gemini_rate_limit_retry",
+                                "arguments": {
+                                    "model": primary_model,
+                                    "attempt": attempt + 1,
+                                    "wait_seconds": wait_s,
+                                },
+                                "observation": f"Rate limited, retrying in {wait_s} s",
+                                "note": f"Rate limited, retrying in {wait_s} s",
+                                "noteSource": "system",
+                                "status": "retried",
+                                "duration_ms": wait_s * 1000,
+                                "agentDurationMs": wait_s * 1000,
+                                "timestamp": datetime.now(timezone.utc).isoformat(),
+                                "review_round": None,
+                            }
+                        )
+                        await asyncio.sleep(wait_s)
+                    else:
+                        await asyncio.sleep(0.8 * (attempt + 1))
                     continue
-                logger.warning("ADK run failed; switching to deterministic fallback: %s", exc)
-                fallback_reason = f"AI unavailable ({type(exc).__name__}); returned verified deterministic plan."
-                append_audit_event(
-                    event_type="error",
-                    actor="reliefgrid_orchestrator",
-                    detail=fallback_reason,
-                    run_id=run_id,
-                    risk_level="medium",
-                )
                 break
+
+        # If primary model remained rate-limited / overloaded, try the fallback model once before degrading
+        if (
+            last_exc is not None
+            and _is_transient_gemini_error(last_exc)
+            and fallback_model
+            and fallback_model != primary_model
+        ):
+            logger.warning(
+                "Primary model %s exhausted (%s); attempting fallback model %s once.",
+                primary_model,
+                type(last_exc).__name__,
+                fallback_model,
+            )
+            retries_used += 1
+            try:
+                adk_out = await _execute_adk_once(
+                    scenario_id=scenario["id"],
+                    goal=goal,
+                    changes=changes,
+                    baseline_plan=baseline_plan,
+                    model_name=fallback_model,
+                    thinking_budget=thinking_budget,
+                )
+                state = adk_out["state"]
+                if all(k in state for k in required):
+                    return _build_success_result(adk_out, fallback_model)
+                fallback_reason = FRIENDLY_UNAVAILABLE_MESSAGE
+            except Exception as fb_exc:
+                last_exc = fb_exc
+                logger.warning(
+                    "Fallback model %s failed (%s, code=%s); degrading to deterministic plan.",
+                    fallback_model,
+                    type(fb_exc).__name__,
+                    getattr(fb_exc, "code", None),
+                )
+
+        if fallback_reason is None:
+            fallback_reason = (
+                FRIENDLY_QUOTA_MESSAGE
+                if (last_exc is not None and _is_rate_limit_error(last_exc))
+                else FRIENDLY_UNAVAILABLE_MESSAGE
+            )
+        append_audit_event(
+            event_type="error",
+            actor="reliefgrid_orchestrator",
+            detail=fallback_reason,
+            run_id=run_id,
+            risk_level="medium",
+        )
     else:
-        fallback_reason = "AI unavailable (GEMINI_API_KEY not configured in backend/.env); returned verified deterministic plan."
+        fallback_reason = "AI key is not configured on the server. Showing the verified deterministic plan."
 
     # Deterministic fallback with real Open-Meteo weather + flood discharge checks
     center = scenario_for_fallback.get("mapCenter") or [3.195, 101.69]
@@ -528,6 +696,7 @@ async def run_agent_pipeline(
         }
     ]
     status = "degraded" if bundle["verification"]["passed"] else "needs_human_attention"
+    degraded_trace = _prepend_retry_steps(degraded_trace, retry_trace_entries)
     result = {
         "run_id": run_id,
         "status": status,
@@ -558,6 +727,30 @@ async def run_agent_pipeline(
         risk_level="low",
     )
     return result
+
+
+async def run_agent_pipeline(
+    scenario_id: Optional[str] = None,
+    goal: str = "Prepare a coordinated flood relief plan",
+    changes: Optional[List[Dict[str, Any]]] = None,
+    baseline_run_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Run one agent pipeline at a time per server instance to prevent concurrent quota burn."""
+    global _PIPELINE_IN_PROGRESS
+    if _PIPELINE_IN_PROGRESS:
+        raise PipelineBusyError(
+            "An agent run is already in progress. Please wait for it to finish before starting another."
+        )
+    _PIPELINE_IN_PROGRESS = True
+    try:
+        return await _run_agent_pipeline_inner(
+            scenario_id=scenario_id,
+            goal=goal,
+            changes=changes,
+            baseline_run_id=baseline_run_id,
+        )
+    finally:
+        _PIPELINE_IN_PROGRESS = False
 
 
 def fetch_saved_agent_run(run_id: str) -> Optional[Dict[str, Any]]:

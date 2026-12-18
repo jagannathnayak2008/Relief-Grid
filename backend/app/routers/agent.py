@@ -1,7 +1,7 @@
 from typing import List
 from fastapi import APIRouter, HTTPException
 
-from app.agents.pipeline import fetch_saved_agent_run, run_agent_pipeline
+from app.agents.pipeline import PipelineBusyError, fetch_saved_agent_run, run_agent_pipeline
 from app.db.run_store import list_agent_runs
 from app.engines.scenario_service import InvalidWhatIfChangeError, ScenarioNotFoundError
 from app.schemas import AgentRunRequest, AgentRunResponse, AgentRunSummary
@@ -19,6 +19,8 @@ async def run_agents(payload: AgentRunRequest = AgentRunRequest()) -> AgentRunRe
             changes=payload.changes,
             baseline_run_id=payload.baseline_run_id,
         )
+    except PipelineBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ScenarioNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except InvalidWhatIfChangeError as exc:

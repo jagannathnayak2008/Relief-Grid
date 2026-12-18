@@ -342,10 +342,10 @@ export default function Dashboard({ onToast }) {
                   <CloudRain size={18} color="#0F766E" aria-hidden="true" />
                   <h2 className="card-title">Live Signals (Open-Meteo)</h2>
                 </div>
-                <PriorityBadge
-                  level={weather.available ? 'Low' : 'Medium'}
-                  label={weather.available ? 'Live context' : 'Unavailable'}
-                />
+                <span className={`status-chip ${weather.available ? 'status-chip--live' : 'status-chip--amber'}`}>
+                  <span className="status-chip__dot" aria-hidden="true" />
+                  <span>{weather.available ? 'Live data' : 'Unavailable'}</span>
+                </span>
               </div>
               {weather.available ? (
                 <div style={{ fontSize: 13, color: '#475569', lineHeight: 1.65 }}>
@@ -355,16 +355,22 @@ export default function Dashboard({ onToast }) {
                     <strong style={{ color: '#0F172A' }}>{weather.windSpeedKmh} km/h</strong>
                   </div>
                   {riverDischarge?.available && riverDischarge?.data && (
-                    <div style={{ marginTop: 4 }}>
-                      River discharge:{' '}
-                      <strong style={{ color: '#0F172A' }}>
-                        {riverDischarge.data.todayDischarge ?? 'N/A'} {riverDischarge.data.unit}
-                      </strong>{' '}
-                      (7d peak:{' '}
-                      <strong style={{ color: '#0F172A' }}>
-                        {riverDischarge.data.peak7DayDischarge ?? 'N/A'} {riverDischarge.data.unit}
-                      </strong>
-                      )
+                    <div style={{ marginTop: 4, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                      <span>
+                        River discharge:{' '}
+                        <strong style={{ color: '#0F172A' }}>
+                          {riverDischarge.data.todayDischarge ?? 'N/A'} {riverDischarge.data.unit}
+                        </strong>{' '}
+                        (7d peak:{' '}
+                        <strong style={{ color: '#0F172A' }}>
+                          {riverDischarge.data.peak7DayDischarge ?? 'N/A'} {riverDischarge.data.unit}
+                        </strong>
+                        )
+                      </span>
+                      <span className="status-chip status-chip--live">
+                        <span className="status-chip__dot" aria-hidden="true" />
+                        <span>Live data</span>
+                      </span>
                     </div>
                   )}
                   <div style={{ marginTop: 4, fontSize: 12 }}>
