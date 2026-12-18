@@ -1,5 +1,7 @@
 node_modules
+frontend/node_modules
 .env
+frontend/.env
 backend/.env
 backend/.venv
 backend/__pycache__
@@ -7,4 +9,5 @@ backend/__pycache__
 .pytest_cache
 *.pyc
 dist
+frontend/dist
 backend/app/data/runtime_store.json

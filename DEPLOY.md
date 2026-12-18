@@ -10,7 +10,7 @@
 ---
 
 ## 2. Backend Deployment on Render (Web Service)
-- **Repository Root / Root Directory:** `reliefgrid/backend` *(or `backend` if repo root is `reliefgrid/`)*
+- **Root Directory:** `backend`
 - **Environment:** Python 3
 - **Build Command:**
   ```bash
@@ -28,7 +28,7 @@
 | `PYTHON_VERSION` | `3.11.5` | Matches verified local runtime |
 | `ENVIRONMENT` | `production` | Disables dev wildcard localhost regex |
 | `GEMINI_API_KEY` | `your_gemini_api_key_here` | Mapped to `GOOGLE_API_KEY` at startup by `app/config.py` |
-| `GEMINI_MODEL` | `gemini-3-flash-preview` | Active Gemini Flash model |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Active Gemini Flash model |
 | `SUPABASE_URL` | `https://your-project.supabase.co` | Optional; enables Postgres persistence |
 | `SUPABASE_SERVICE_ROLE_KEY` | `your_supabase_service_role_key` | Backend-only secret; never expose in frontend |
 | `FRONTEND_URL` | `https://your-vercel-app.vercel.app` | Exact origin, **no trailing slash** |
@@ -37,11 +37,11 @@
 ---
 
 ## 3. Frontend Deployment on Vercel
-- **Root Directory:** `reliefgrid` *(or `.` if repo root is `reliefgrid/`)*
+- **Root Directory:** `frontend`
 - **Framework Preset:** `Vite`
 - **Build Command:** `npm run build`
 - **Output Directory:** `dist`
-- **SPA Routing:** Included in `vercel.json` (`/(.*) -> /index.html`) so React Router deep links and page refreshes never 404.
+- **SPA Routing:** Included in `frontend/vercel.json` (`/(.*) -> /index.html`) so React Router deep links and page refreshes never 404.
 
 ### Vercel Environment Variables
 | Variable | Value / Placeholder | Notes |
@@ -53,4 +53,4 @@
 
 ## 4. Cold-Start & Public Repo Checklist
 - Render free-tier instances can sleep after inactivity; the frontend uses a **155-second** timeout for `POST /api/agent/run` (`45s` for standard endpoints) and shows `"Server is waking up, this can take up to 2 minutes"` while waiting.
-- Never commit `.env`, `backend/.env`, `backend/.venv`, `node_modules`, `dist`, or `backend/app/data/runtime_store.json`.
+- Never commit `.env`, `frontend/.env`, `backend/.env`, `backend/.venv`, `frontend/node_modules`, `frontend/dist`, or `backend/app/data/runtime_store.json`.

@@ -10,7 +10,7 @@
 During fast-moving floods, emergency operations teams must triage impacted zones, forecast 48-hour needs, route around damaged corridors, and allocate limited relief stock without violating emergency reserves. Relying on a plain LLM chatbot risks hallucinated population numbers, stock over-allocation, or routing over washed-out roads—while static spreadsheets cannot critique their own plans, explain trade-offs, or replan rapidly when conditions shift.
 
 ## Solution
-**ReliefGrid** pairs **deterministic Python decision-support engines** (`backend/app/engines/`) with a **Google ADK multi-agent system** (`backend/app/agents/`) and a **React + Vite command console** (`src/`):
+**ReliefGrid** pairs **deterministic Python decision-support engines** (`backend/app/engines/`) with a **Google ADK multi-agent system** (`backend/app/agents/`) and a **React + Vite command console** (`frontend/src/`):
 - Every numerical calculation (demand, priority scores, routing, allocation, fairness, verification, diffs) runs in pure deterministic Python functions.
 - **8 specialised ADK agents** orchestrate the workflow, query live **Open-Meteo** weather context, critique plans in a **max-2-round review loop**, and explain verified changes in plain language.
 - High-risk actions (**Approve** and **Dispatch**) are gated on passing verification checks, a **SHA-256 `plan_hash`**, explicit human confirmation, and an **append-only risk-tagged audit log**.
@@ -92,9 +92,9 @@ flowchart TD
 
 ## Local Setup
 
-### 1. Backend (`reliefgrid/backend`)
+### 1. Backend (`backend`)
 ```powershell
-cd reliefgrid/backend
+cd backend
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
@@ -106,9 +106,9 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 API docs: `http://127.0.0.1:8000/docs`
 
-### 2. Frontend (`reliefgrid`)
+### 2. Frontend (`frontend`)
 ```powershell
-cd reliefgrid
+cd frontend
 npm install
 copy .env.example .env
 npm run dev
@@ -122,13 +122,13 @@ npm run dev
 | `PORT` | `8000` | No (Render injects `$PORT`) |
 | `ENVIRONMENT` | `development` or `production` | Yes |
 | `GEMINI_API_KEY` | `your_gemini_api_key_here` | For live ADK/Gemini (falls back to `degraded=true` if absent) |
-| `GEMINI_MODEL` | `gemini-3-flash-preview` | Yes |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Yes |
 | `SUPABASE_URL` | `your_supabase_project_url` | Optional (uses local JSON if omitted) |
 | `SUPABASE_SERVICE_ROLE_KEY` | `your_supabase_service_role_key` | Optional |
 | `FRONTEND_URL` | `http://localhost:5173` | Yes (exact origin, no trailing slash) |
 | `CORS_ORIGINS` | `http://localhost:5173,http://localhost:5174,http://localhost:5175` | Optional |
 
-**Frontend (`reliefgrid/.env`):**
+**Frontend (`frontend/.env`):**
 | Variable | Placeholder | Required |
 | :--- | :--- | :--- |
 | `VITE_API_URL` | `http://localhost:8000` | Yes |
@@ -137,11 +137,11 @@ npm run dev
 ---
 
 ## Running Tests & Build
-- **Backend tests (`reliefgrid/backend`):**
+- **Backend tests (`backend`):**
   ```powershell
   .venv\Scripts\python.exe -m pytest -v
   ```
-- **Frontend production build (`reliefgrid`):**
+- **Frontend production build (`frontend`):**
   ```powershell
   npm run build
   ```
@@ -167,7 +167,7 @@ npm run dev
 
 ## Deployment & Submission Links
 See [DEPLOY.md](DEPLOY.md) for full Render, Vercel, and Supabase setup steps.
-- **Public GitHub Repository:** `<ADD_GITHUB_REPO_URL>`
+- **Public GitHub Repository:** https://github.com/jagannathnayak2008/Relief-Grid
 - **Deployed Frontend (Vercel):** `<ADD_VERCEL_URL>`
 - **Deployed Backend (Render):** `<ADD_RENDER_URL>`
 - **3–5 Minute Demo Video:** `<ADD_DEMO_VIDEO_URL>`
