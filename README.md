@@ -1,3 +1,7 @@
+<p align="left">
+  <img src="frontend/public/brand/reliefgrid-logo.png" alt="ReliefGrid Logo" width="72" height="72" />
+</p>
+
 # ReliefGrid — Agentic AI Disaster-Response Decision Support
 
 > **Tagline:** *"From disaster information to intelligent action."*  

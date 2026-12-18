@@ -191,7 +191,7 @@ export default function Header({
           </span>
         )}
 
-        <SimulatedBadge />
+        <SimulatedBadge label="Simulated scenario" />
 
         <span className="header-pill header-desktop-only" title="Authorised human operator role">
           <span className="header-avatar" aria-hidden="true">OC</span>

@@ -11,7 +11,6 @@ import {
 } from 'lucide-react';
 import { usePlan } from '../context/PlanContext';
 import { getRun, listRuns, runAgents } from '../api';
-import SimulatedBadge from '../components/SimulatedBadge';
 import StatCard from '../components/StatCard';
 import DiffTable from '../components/DiffTable';
 import ApprovalBanner from '../components/ApprovalBanner';
@@ -83,7 +82,6 @@ export default function WhatIf({ onToast }) {
         <div className="page-header">
           <div className="page-title-row">
             <h1 className="page-title">What-if Simulator</h1>
-            <SimulatedBadge />
           </div>
         </div>
         <Skeleton rows={4} />
@@ -269,7 +267,6 @@ export default function WhatIf({ onToast }) {
         <div>
           <div className="page-title-row">
             <h1 className="page-title">What-if Simulator</h1>
-            <SimulatedBadge />
           </div>
           <p className="page-description">
             Run deterministic What-if checks (<code>POST /api/whatif</code>) or full multi-agent replanning (<code>POST /api/agent/run</code> with <code>baseline_run_id</code>).

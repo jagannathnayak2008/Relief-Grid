@@ -56,7 +56,6 @@ export default function ApprovalBanner({
                 {' '}· Approved by {approval.approver_name} at {approval.decided_at}
               </span>
             )}
-            . Illustrative simulation values, not real disaster data.
           </p>
         </div>
       </div>

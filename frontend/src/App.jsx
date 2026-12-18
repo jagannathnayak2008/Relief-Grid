@@ -62,6 +62,9 @@ function AppShell({ mobileOpen, onOpenMobile, onCloseMobile, onToast }) {
         <main className="page-container">
           <Outlet />
         </main>
+        <footer className="app-footer">
+          Simulated scenario for demonstration. Not real disaster data. Decision support only.
+        </footer>
       </div>
     </div>
   );

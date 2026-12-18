@@ -23,7 +23,6 @@ import {
 } from 'lucide-react';
 import { usePlan } from '../context/PlanContext';
 import { approveRun, dispatchRun, getRun, revokeApproval } from '../api';
-import SimulatedBadge from '../components/SimulatedBadge';
 import ApprovalBanner from '../components/ApprovalBanner';
 import PlanTable from '../components/PlanTable';
 import PriorityBadge from '../components/PriorityBadge';
@@ -78,7 +77,6 @@ export default function ResourcesLogistics({ onToast }) {
         <div className="page-header">
           <div className="page-title-row">
             <h1 className="page-title">Resources &amp; Logistics</h1>
-            <SimulatedBadge />
           </div>
         </div>
         <Skeleton rows={4} />
@@ -105,12 +103,11 @@ export default function ResourcesLogistics({ onToast }) {
         <div className="page-header">
           <div className="page-title-row">
             <h1 className="page-title">Resources &amp; Logistics</h1>
-            <SimulatedBadge />
           </div>
         </div>
         <EmptyState
           title="No plan yet, generate one"
-          description="Generate an agent plan first to review stock, open corridors, approval gates, and simulated dispatch."
+          description="Generate an agent plan first to review stock, open corridors, approval gates, and dispatch."
           actionLabel="Go to Dashboard"
           onAction={() => navigate('/dashboard')}
         />
@@ -238,10 +235,9 @@ export default function ResourcesLogistics({ onToast }) {
         <div>
           <div className="page-title-row">
             <h1 className="page-title">Resources &amp; Logistics</h1>
-            <SimulatedBadge />
           </div>
           <p className="page-description">
-            Review warehouse allocations, verification checks, human approval, and simulated convoy dispatch.
+            Review warehouse allocations, verification checks, human approval, and convoy dispatch.
           </p>
         </div>
 
@@ -540,7 +536,7 @@ export default function ResourcesLogistics({ onToast }) {
           <div>
             <h2 className="card-title">Zone Allocation &amp; Route Assignment</h2>
             <p className="card-subtitle">
-              Units shown as Water / Food / Medical (W/F/M). Illustrative simulation values.
+              Units shown as Water / Food / Medical (W/F/M).
             </p>
           </div>
         </div>
@@ -617,7 +613,7 @@ export default function ResourcesLogistics({ onToast }) {
           <div className="card-header">
             <div>
               <h2 className="card-title">Planned Convoy Routes</h2>
-              <p className="card-subtitle">Simulated convoy corridors ready after approval.</p>
+              <p className="card-subtitle">Convoy corridors ready after approval.</p>
             </div>
           </div>
           <div className="alert-list">

@@ -154,7 +154,24 @@ async def _execute_adk_once(
 
     events: List[Any] = []
     timings_ms: Dict[str, int] = {}
-    prev_perf: float = time.perf_counter()
+    run_started_at: float = time.time()
+    turn_start_perf: float = time.perf_counter()
+    active_author: Optional[str] = None
+    active_round: Optional[int] = None
+    active_last_perf: Optional[float] = None
+    loop_round = 0
+
+    def _flush_turn_timing() -> None:
+        nonlocal turn_start_perf, active_author, active_round, active_last_perf
+        if not active_author or active_last_perf is None:
+            return
+        dur_ms = max(1, round((active_last_perf - turn_start_perf) * 1000))
+        key = f"{active_author}:round:{active_round}" if active_round is not None else active_author
+        timings_ms[key] = dur_ms
+        turn_start_perf = active_last_perf
+        active_author = None
+        active_round = None
+        active_last_perf = None
 
     async for event in runner.run_async(
         user_id=user_id,
@@ -164,10 +181,16 @@ async def _execute_adk_once(
         now = time.perf_counter()
         author = getattr(event, "author", None)
         if author and author != "user":
-            dt_ms = max(1, round((now - prev_perf) * 1000))
-            timings_ms[author] = timings_ms.get(author, 0) + dt_ms
-            prev_perf = now
+            if author != active_author:
+                _flush_turn_timing()
+                if author == "allocation_agent":
+                    loop_round += 1
+                active_author = author
+                active_round = max(1, loop_round) if author in ("allocation_agent", "review_agent") else None
+            active_last_perf = now
         events.append(event)
+
+    _flush_turn_timing()
 
     session = await runner.session_service.get_session(
         app_name="reliefgrid",
@@ -178,7 +201,7 @@ async def _execute_adk_once(
         state = session.state.to_dict() if hasattr(session.state, "to_dict") else dict(session.state)
     else:
         state = {}
-    return {"events": events, "timings_ms": timings_ms, "state": state}
+    return {"events": events, "timings_ms": timings_ms, "state": state, "run_started_at": run_started_at}
 
 
 def _record_review_audit_events(run_id: str, review_rounds: List[Dict[str, Any]]) -> None:
@@ -266,6 +289,7 @@ async def run_agent_pipeline(
                         adk_out["events"],
                         step_timings_ms=adk_out["timings_ms"],
                         retries_used=retries_used,
+                        run_started_at=adk_out.get("run_started_at"),
                     )
                     plan_zones = state.get("plan_zones") or assemble_plan_zones(state)
                     metrics = state.get("metrics") or dict(state["allocation"]["metrics"])
@@ -405,6 +429,7 @@ async def run_agent_pipeline(
             "arguments": {},
             "observation": fallback_reason,
             "note": "AI unavailable; switched cleanly to deterministic plan_builder fallback.",
+            "noteSource": "system",
             "status": "retried" if retries_used > 0 else "failed",
             "duration_ms": 1,
             "agentDurationMs": 1,
@@ -426,6 +451,7 @@ async def run_agent_pipeline(
                 if weather.get("available")
                 else "Weather API failed; continued with simulated flood scenario gauges."
             ),
+            "noteSource": "system",
             "status": "done" if weather.get("available") else "failed",
             "duration_ms": 50,
             "agentDurationMs": 50,
@@ -448,6 +474,7 @@ async def run_agent_pipeline(
                 if river_discharge.get("available")
                 else "River discharge API unavailable; continued with simulated flood scenario."
             ),
+            "noteSource": "system",
             "status": "done" if river_discharge.get("available") else "failed",
             "duration_ms": 40,
             "agentDurationMs": 90,
@@ -465,6 +492,7 @@ async def run_agent_pipeline(
                 "arguments": {"changes": len(changes or [])},
                 "observation": change_detection["summary"],
                 "note": "Detected changed scenario inputs and affected baseline zones.",
+                "noteSource": "system",
                 "status": "done",
                 "duration_ms": 2,
                 "agentDurationMs": 2,
@@ -481,6 +509,7 @@ async def run_agent_pipeline(
             "arguments": {"scenario_id": scenario["id"], "strategy": "balanced", "changes": len(applied_notes)},
             "observation": f"Verification passed={bundle['verification']['passed']}",
             "note": "Deterministic fallback generated verified plan.",
+            "noteSource": "system",
             "status": "done",
             "duration_ms": 8,
             "agentDurationMs": 8,

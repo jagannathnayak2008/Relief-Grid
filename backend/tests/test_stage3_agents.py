@@ -441,3 +441,57 @@ def test_pipeline_succeeds_and_allocations_unchanged_when_river_discharge_fails(
     assert res_fail["river_discharge"]["available"] is False
     assert res_fail["plan"]["metrics"] == res_ok["plan"]["metrics"]
     assert any(t["tool"] == "get_river_discharge" and t["status"] == "failed" for t in res_fail["trace"])
+    assert all(t["noteSource"] == "system" for t in res_fail["trace"] if t.get("note"))
+
+
+def test_agent_duration_measures_full_turn_including_model_time_and_note_source():
+    from pathlib import Path
+
+    def _ev(author, ts, calls=None, resps=None, text=None):
+        parts = [SimpleNamespace(text=text)] if text else []
+        return SimpleNamespace(
+            author=author,
+            timestamp=ts,
+            content=SimpleNamespace(parts=parts) if parts else None,
+            get_function_calls=lambda c=calls: list(c or []),
+            get_function_responses=lambda r=resps: list(r or []),
+        )
+
+    # User message at t=100.0 starts Turn 1 (disaster_intelligence_agent):
+    # - 2.5s initial model call before first function_call (100.0 -> 102.5)
+    # - 0.4s tool call (102.5 -> 102.9)
+    # - 1.3s post-tool model summary (102.9 -> 104.2) -> full turn = 4200 ms!
+    # Then Turn 2 (allocation_agent round 1): 104.2 -> 106.0 = 1800 ms (tool = 100 ms)
+    # Then Turn 3 (review_agent round 1): 106.0 -> 107.2 = 1200 ms (tool = 200 ms)
+    # Then Turn 4 (allocation_agent round 2): 107.2 -> 108.5 = 1300 ms (tool = 150 ms)
+    events = [
+        _ev("user", 100.0, text="Plan flood relief"),
+        _ev("disaster_intelligence_agent", 102.5, calls=[SimpleNamespace(id="c1", name="get_disaster_scenario", args={"scenario_id": "scn-kestrel-flood-01"})]),
+        _ev("disaster_intelligence_agent", 102.9, resps=[SimpleNamespace(id="c1", name="get_disaster_scenario", response={"zoneCount": 5})]),
+        _ev("disaster_intelligence_agent", 104.2, text="Simulated flood scenario loaded."),
+        _ev("allocation_agent", 105.0, calls=[SimpleNamespace(id="c2", name="allocate_relief_resources", args={"strategy": "priority_first"})]),
+        _ev("allocation_agent", 105.1, resps=[SimpleNamespace(id="c2", name="allocate_relief_resources", response={"round": 1})]),
+        _ev("allocation_agent", 106.0, text="Allocated priority first."),
+        _ev("review_agent", 106.6, calls=[SimpleNamespace(id="c3", name="verify_relief_plan", args={})]),
+        _ev("review_agent", 106.8, resps=[SimpleNamespace(id="c3", name="verify_relief_plan", response={"passed": False})]),
+        _ev("review_agent", 107.2, text="Failed fairness floor."),
+        _ev("allocation_agent", 107.8, calls=[SimpleNamespace(id="c4", name="allocate_relief_resources", args={"strategy": "balanced"})]),
+        _ev("allocation_agent", 107.95, resps=[SimpleNamespace(id="c4", name="allocate_relief_resources", response={"round": 2})]),
+        _ev("allocation_agent", 108.5, text="Allocated balanced."),
+    ]
+    trace = build_trace_from_events(events)
+
+    assert trace[0]["duration_ms"] == 400
+    assert trace[0]["agentDurationMs"] == 4200  # includes 2.5s initial + 1.3s post-tool model time
+    assert trace[0]["noteSource"] == "model"
+
+    assert trace[1]["review_round"] == 1
+    assert trace[1]["agentDurationMs"] == 1800  # Turn 2 only (not merged with Round 2)
+    assert trace[2]["review_round"] == 1
+    assert trace[2]["agentDurationMs"] == 1200
+    assert trace[3]["review_round"] == 2
+    assert trace[3]["agentDurationMs"] == 1300  # Turn 4 only
+
+    root = Path(__file__).resolve().parents[2]
+    assert "System note:" in (root / "frontend" / "src" / "components" / "AgentCard.jsx").read_text(encoding="utf-8")
+    assert "System note:" in (root / "frontend" / "src" / "components" / "AgentTrace.jsx").read_text(encoding="utf-8")

@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { usePlan } from '../context/PlanContext';
-import SimulatedBadge from '../components/SimulatedBadge';
 import ApprovalBanner from '../components/ApprovalBanner';
 import PlanTable from '../components/PlanTable';
 import WhyScorePanel from '../components/WhyScorePanel';
@@ -33,7 +32,6 @@ export default function DemandPriority() {
         <div className="page-header">
           <div className="page-title-row">
             <h1 className="page-title">Demand &amp; Priority</h1>
-            <SimulatedBadge />
           </div>
         </div>
         <Skeleton rows={4} />
@@ -59,7 +57,6 @@ export default function DemandPriority() {
         <div>
           <div className="page-title-row">
             <h1 className="page-title">Demand &amp; Priority</h1>
-            <SimulatedBadge />
           </div>
           <p className="page-description">
             Demand Prediction estimates 48-hour water, food, and medical needs; Priority Assessment ranks zones with transparent factor weights and fairness checks.

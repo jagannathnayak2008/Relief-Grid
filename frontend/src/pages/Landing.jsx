@@ -10,7 +10,6 @@ import {
   Activity,
   ShieldCheck,
 } from 'lucide-react';
-import SimulatedBadge from '../components/SimulatedBadge';
 
 const SPECIALISTS = [
   {
@@ -66,42 +65,52 @@ export default function Landing() {
               marginBottom: 28,
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span className="sidebar-logo" aria-hidden="true">
-                <ShieldAlert size={20} />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <span className="sidebar-logo sidebar-logo--hero">
+                <img src="/brand/reliefgrid-logo.png" alt="ReliefGrid logo" width="40" height="40" />
               </span>
-              <span style={{ fontSize: 18, fontWeight: 700 }}>ReliefGrid</span>
+              <div>
+                <div style={{ fontSize: 18, fontWeight: 700, lineHeight: 1.2 }}>ReliefGrid</div>
+                <div style={{ fontSize: 11, color: '#CBD5E1' }}>Disaster Intelligence</div>
+              </div>
             </div>
-            <SimulatedBadge dark label="Simulated data · Illustrative values only" />
           </div>
 
-          <h1
-            style={{
-              margin: '0 0 12px 0',
-              fontSize: 'clamp(28px, 4vw, 42px)',
-              lineHeight: 1.15,
-              letterSpacing: '-0.02em',
-              maxWidth: '22ch',
-            }}
-          >
-            From disaster information to intelligent action.
-          </h1>
-          <p
-            style={{
-              margin: '0 0 24px 0',
-              fontSize: 16,
-              color: '#CBD5E1',
-              maxWidth: '64ch',
-            }}
-          >
-            ReliefGrid coordinates a Master Coordinator and 6 specialist AI agents to analyse flood zones, estimate supply demand, allocate constrained relief stocks, plan convoy routes, and replan rapidly when conditions change — with mandatory human approval at every step.
-          </p>
+          <div className="landing-hero-grid">
+            <div>
+              <h1
+                style={{
+                  margin: '0 0 12px 0',
+                  fontSize: 'clamp(28px, 4vw, 42px)',
+                  lineHeight: 1.15,
+                  letterSpacing: '-0.02em',
+                  maxWidth: '22ch',
+                }}
+              >
+                From disaster information to intelligent action.
+              </h1>
+              <p
+                style={{
+                  margin: '0 0 24px 0',
+                  fontSize: 16,
+                  color: '#CBD5E1',
+                  maxWidth: '64ch',
+                }}
+              >
+                ReliefGrid coordinates a Master Coordinator and 6 specialist AI agents to analyse flood zones, estimate supply demand, allocate constrained relief stocks, plan convoy routes, and replan rapidly when conditions change — with mandatory human approval at every step.
+              </p>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
-            <Link to="/dashboard" className="btn btn-hero" style={{ padding: '12px 22px', fontSize: 15 }}>
-              <span>Launch dashboard</span>
-              <ArrowRight size={17} />
-            </Link>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
+                <Link to="/dashboard" className="btn btn-hero" style={{ padding: '12px 22px', fontSize: 15 }}>
+                  <span>Launch dashboard</span>
+                  <ArrowRight size={17} />
+                </Link>
+              </div>
+            </div>
+
+            <div className="landing-hero-emblem" aria-hidden="true">
+              <img src="/brand/reliefgrid-logo.png" alt="" width="144" height="144" />
+            </div>
           </div>
         </div>
       </section>
@@ -152,6 +161,10 @@ export default function Landing() {
           })}
         </div>
       </main>
+
+      <footer className="app-footer">
+        Simulated scenario for demonstration. Not real disaster data. Decision support only.
+      </footer>
     </div>
   );
 }

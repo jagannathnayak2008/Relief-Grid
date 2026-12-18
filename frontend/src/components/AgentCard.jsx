@@ -89,7 +89,12 @@ export default function AgentCard({ stepItem }) {
 
       {stepItem.note && (
         <p style={{ margin: 0, fontSize: 13, color: '#1E3A63' }}>
-          <strong>Plan / Note:</strong> {stepItem.note}
+          <strong>
+            {stepItem.noteSource === 'system' || stepItem.agent === 'deterministic_plan_builder'
+              ? 'System note:'
+              : 'Plan / Note (Gemini):'}
+          </strong>{' '}
+          {stepItem.note}
         </p>
       )}
 

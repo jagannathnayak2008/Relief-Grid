@@ -11,7 +11,6 @@ import {
   XCircle,
 } from 'lucide-react';
 import { usePlan } from '../context/PlanContext';
-import SimulatedBadge from '../components/SimulatedBadge';
 import AgentCard from '../components/AgentCard';
 import AgentTrace from '../components/AgentTrace';
 import ApprovalBanner from '../components/ApprovalBanner';
@@ -122,7 +121,6 @@ export default function AgentControl({ onToast }) {
         <div>
           <div className="page-title-row">
             <h1 className="page-title">Agent Control Centre</h1>
-            <SimulatedBadge />
             {isSavedRun && <PriorityBadge level="Medium" label="Saved run" />}
             {runStopped && <PriorityBadge level="Critical" label="Stopped" />}
           </div>
@@ -386,7 +384,7 @@ export default function AgentControl({ onToast }) {
                             {riverDischarge.data.peak7DayDischarge ?? 'N/A'} {riverDischarge.data.unit}
                           </strong>
                           <div style={{ fontSize: 12, color: '#64748B' }}>
-                            Live context only; not part of simulated flood scenario.
+                            Live context only; flood gauges are independent.
                           </div>
                         </div>
                       ) : (
@@ -399,7 +397,7 @@ export default function AgentControl({ onToast }) {
                 </div>
               ) : (
                 <div style={{ fontSize: 13, color: '#64748B' }}>
-                  Weather API unavailable ({weather?.error || 'no data'}). Continued safely with simulated flood scenario gauges.
+                  Weather API unavailable ({weather?.error || 'no data'}). Continued safely with scenario gauges.
                 </div>
               )}
             </section>

@@ -40,46 +40,89 @@ def _parse_ts_ms(ts_raw: Any) -> Optional[float]:
     return None
 
 
-def _compute_agent_totals_from_events(events: List[Any]) -> Dict[str, int]:
-    """Derive total agent durations in milliseconds from sequential ADK event timestamps."""
-    totals: Dict[str, float] = {}
-    prev_ts_ms: Optional[float] = None
-    first_ts_ms: Optional[float] = None
+def _compute_agent_turn_durations(
+    events: List[Any],
+    run_start_ms: Optional[float] = None,
+) -> Dict[tuple, int]:
+    """Measure each agent turn from turn start (including model call time) to its last event."""
+    turn_durations: Dict[tuple, int] = {}
+    turn_start_ms: Optional[float] = run_start_ms
+    loop_round = 0
+    prev_author: Optional[str] = None
+    active_key: Optional[tuple] = None
+    active_first_ms: Optional[float] = None
+    active_last_ms: Optional[float] = None
+
+    def _flush_turn() -> None:
+        nonlocal turn_start_ms, active_key, active_first_ms, active_last_ms
+        if active_key is None or active_last_ms is None:
+            return
+        start_anchor = turn_start_ms if turn_start_ms is not None else active_first_ms
+        if start_anchor is not None and active_last_ms >= start_anchor:
+            turn_durations[active_key] = max(1, round(active_last_ms - start_anchor))
+        turn_start_ms = active_last_ms
+        active_key = None
+        active_first_ms = None
+        active_last_ms = None
+
     for ev in events or []:
         author = getattr(ev, "author", None)
         ts_ms = _parse_ts_ms(getattr(ev, "timestamp", None))
-        if ts_ms is not None and first_ts_ms is None:
-            first_ts_ms = ts_ms
-        if author and author != "user" and ts_ms is not None:
-            if prev_ts_ms is not None and ts_ms >= prev_ts_ms:
-                totals[author] = totals.get(author, 0.0) + (ts_ms - prev_ts_ms)
-            prev_ts_ms = ts_ms
-        elif ts_ms is not None and prev_ts_ms is None:
-            prev_ts_ms = ts_ms
-    return {k: max(1, round(v)) for k, v in totals.items() if v > 0}
+        if author == "user":
+            _flush_turn()
+            if ts_ms is not None:
+                turn_start_ms = ts_ms
+            prev_author = "user"
+            continue
+        if not author:
+            continue
+
+        if author != prev_author:
+            _flush_turn()
+            if author == "allocation_agent":
+                loop_round += 1
+            in_loop = author in ("allocation_agent", "review_agent")
+            current_round = max(1, loop_round) if in_loop else None
+            active_key = (author, current_round)
+            active_first_ms = ts_ms
+        prev_author = author
+
+        if ts_ms is not None:
+            if active_first_ms is None:
+                active_first_ms = ts_ms
+            active_last_ms = ts_ms
+
+    _flush_turn()
+    return turn_durations
 
 
 def build_trace_from_events(
     events: List[Any],
     step_timings_ms: Optional[Dict[str, int]] = None,
     retries_used: int = 0,
+    run_started_at: Optional[Any] = None,
 ) -> List[Dict[str, Any]]:
     """Build a real, non-fabricated step-by-step trace from ADK Runner events.
 
     Each step captures:
         `step`, `agent`, `tool`, `arguments`, `observation` (truncated safely),
-        `note`, `status` (`done` | `failed` | `retried`), `duration_ms` (per-tool-call
-        or synthesis turn), `agentDurationMs` (total agent execution time),
-        `timestamp`, and `review_round`.
+        `note`, `noteSource` (`model` | `system` | None), `status` (`done` | `failed` | `retried`),
+        `duration_ms` (per-tool-call or synthesis turn), `agentDurationMs` (start of agent turn
+        including model call time to its last event), `timestamp`, and `review_round`.
     """
     explicit_timings = dict(step_timings_ms or {})
-    event_totals = _compute_agent_totals_from_events(events)
+    run_start_ms = _parse_ts_ms(run_started_at)
+    event_turn_durations = _compute_agent_turn_durations(events, run_start_ms=run_start_ms)
 
-    def _agent_total_ms(agent_name: str) -> int:
+    def _agent_turn_ms(agent_name: str, round_num: Optional[int]) -> int:
+        if round_num is not None:
+            round_key = f"{agent_name}:round:{round_num}"
+            if round_key in explicit_timings:
+                return int(explicit_timings[round_key])
         if agent_name in explicit_timings:
             return int(explicit_timings[agent_name])
-        if agent_name in event_totals:
-            return int(event_totals[agent_name])
+        if (agent_name, round_num) in event_turn_durations:
+            return int(event_turn_durations[(agent_name, round_num)])
         return 0
 
     trace: List[Dict[str, Any]] = []
@@ -91,6 +134,8 @@ def build_trace_from_events(
     for ev in events or []:
         author = getattr(ev, "author", None)
         if not author or author == "user":
+            if author == "user":
+                prev_author = "user"
             continue
 
         if author == "allocation_agent" and prev_author != "allocation_agent":
@@ -107,12 +152,13 @@ def build_trace_from_events(
             ts_iso = datetime.now(timezone.utc).isoformat()
 
         note_text = _extract_text(getattr(ev, "content", None))
+        clean_note = _truncate(note_text, MAX_NOTE_LEN)
         fn_calls = ev.get_function_calls() if hasattr(ev, "get_function_calls") else []
         fn_resps = ev.get_function_responses() if hasattr(ev, "get_function_responses") else []
 
         in_loop = author in ("allocation_agent", "review_agent")
         current_round = max(1, loop_round) if in_loop else None
-        agent_ms = _agent_total_ms(author)
+        agent_ms = _agent_turn_ms(author, current_round)
 
         if fn_calls:
             for fc in fn_calls:
@@ -126,7 +172,8 @@ def build_trace_from_events(
                     "tool": fc_name,
                     "arguments": fc_args,
                     "observation": "",
-                    "note": _truncate(note_text, MAX_NOTE_LEN),
+                    "note": clean_note,
+                    "noteSource": "model" if clean_note else None,
                     "status": "retried" if (retries_used > 0 and len(trace) == 0) else "done",
                     "duration_ms": 0,
                     "agentDurationMs": agent_ms,
@@ -167,7 +214,8 @@ def build_trace_from_events(
                             "tool": fr_name,
                             "arguments": {},
                             "observation": obs_str,
-                            "note": _truncate(note_text, MAX_NOTE_LEN),
+                            "note": clean_note,
+                            "noteSource": "model" if clean_note else None,
                             "status": "done",
                             "duration_ms": 1,
                             "agentDurationMs": agent_ms,
@@ -182,7 +230,8 @@ def build_trace_from_events(
                 None,
             )
             if last_same and not last_same["note"]:
-                last_same["note"] = _truncate(note_text, MAX_NOTE_LEN)
+                last_same["note"] = clean_note
+                last_same["noteSource"] = "model"
             else:
                 trace.append(
                     {
@@ -191,7 +240,8 @@ def build_trace_from_events(
                         "tool": None,
                         "arguments": {},
                         "observation": "LLM synthesis step completed.",
-                        "note": _truncate(note_text, MAX_NOTE_LEN),
+                        "note": clean_note,
+                        "noteSource": "model",
                         "status": "retried" if (retries_used > 0 and len(trace) == 0) else "done",
                         "duration_ms": agent_ms,
                         "agentDurationMs": agent_ms,

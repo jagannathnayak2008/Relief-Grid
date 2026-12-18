@@ -21,7 +21,6 @@ import {
   CartesianGrid,
 } from 'recharts';
 import { usePlan } from '../context/PlanContext';
-import SimulatedBadge from '../components/SimulatedBadge';
 import StatCard from '../components/StatCard';
 import ZoneMap from '../components/ZoneMap';
 import PriorityBadge from '../components/PriorityBadge';
@@ -106,7 +105,6 @@ export default function Dashboard({ onToast }) {
           <div>
             <div className="page-title-row">
               <h1 className="page-title">Command Dashboard</h1>
-              <SimulatedBadge />
             </div>
             <p className="page-description">
               Loading flood zones, warehouses, road corridors, and alerts from the FastAPI backend...
@@ -124,7 +122,6 @@ export default function Dashboard({ onToast }) {
         <div className="page-header">
           <div className="page-title-row">
             <h1 className="page-title">Command Dashboard</h1>
-            <SimulatedBadge />
           </div>
         </div>
         <EmptyState
@@ -142,7 +139,7 @@ export default function Dashboard({ onToast }) {
     return (
       <EmptyState
         title="No active disaster scenario"
-        description="Load the simulated flood scenario to inspect affected zones and routes."
+        description="Load the flood scenario to inspect affected zones and routes."
         actionLabel="Reload scenario"
         onAction={() => fetchScenario(scenarioId)}
       />
@@ -178,7 +175,6 @@ export default function Dashboard({ onToast }) {
         <div>
           <div className="page-title-row">
             <h1 className="page-title">Command Dashboard</h1>
-            <SimulatedBadge />
           </div>
           <p className="page-description">
             {scenario.basinName} · Updated: {scenario.updatedAt}
@@ -216,8 +212,7 @@ export default function Dashboard({ onToast }) {
       {/* Gradient Hero Welcome Banner with Goal Input + Generate Plan */}
       <section className="hero-banner" aria-label="Mission goal and plan generator">
         <div>
-          <SimulatedBadge dark label="AI Command · Simulated Scenario" />
-          <h2 className="hero-banner__title">
+          <h2 className="hero-banner__title" style={{ marginTop: 0 }}>
             Coordinate flood relief with deterministic precision.
           </h2>
           <p className="hero-banner__sub">
@@ -268,7 +263,7 @@ export default function Dashboard({ onToast }) {
           tone="blue"
           label="Affected population"
           value={totalPop.toLocaleString()}
-          hint={`Across ${scenario.zones.length} flood zones (simulated)`}
+          hint={`Across ${scenario.zones.length} flood zones`}
           icon={Users}
         />
         <StatCard
@@ -373,12 +368,12 @@ export default function Dashboard({ onToast }) {
                     </div>
                   )}
                   <div style={{ marginTop: 4, fontSize: 12 }}>
-                    {weather.contextNote || 'Live weather & river discharge are background context only; flood scenario is simulated.'}
+                    {weather.contextNote || 'Live weather & river discharge are background context only.'}
                   </div>
                 </div>
               ) : (
                 <p style={{ margin: 0, fontSize: 13, color: '#64748B' }}>
-                  Live weather unavailable; planning continued using simulated gauges.
+                  Live weather unavailable; planning continued using scenario gauges.
                 </p>
               )}
             </section>

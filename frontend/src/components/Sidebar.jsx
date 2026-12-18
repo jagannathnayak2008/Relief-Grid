@@ -7,7 +7,6 @@ import {
   Package,
   SlidersHorizontal,
   FileText,
-  ShieldAlert,
   X,
 } from 'lucide-react';
 
@@ -49,12 +48,12 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
       <aside className={`sidebar ${mobileOpen ? 'open' : ''}`} aria-label="Primary navigation">
         <div className="sidebar-brand" style={{ justifyContent: 'space-between' }}>
           <Link to="/" className="header-left" onClick={onCloseMobile}>
-            <span className="sidebar-logo" aria-hidden="true">
-              <ShieldAlert size={20} />
+            <span className="sidebar-logo">
+              <img src="/brand/reliefgrid-logo.png" alt="ReliefGrid logo" width="40" height="40" />
             </span>
             <div>
               <div className="sidebar-brand-title">ReliefGrid</div>
-              <div className="sidebar-brand-sub">AI Decision Support</div>
+              <div className="sidebar-brand-sub">Disaster Intelligence</div>
             </div>
           </Link>
           {mobileOpen && (

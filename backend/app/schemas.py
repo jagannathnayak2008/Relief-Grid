@@ -239,6 +239,7 @@ class AgentTraceStep(BaseModel):
     arguments: Dict[str, Any] = Field(default_factory=dict)
     observation: str = ""
     note: str = ""
+    noteSource: Optional[Literal["model", "system"]] = None
     status: Literal["done", "failed", "retried"]
     duration_ms: int = 0
     agentDurationMs: Optional[int] = None

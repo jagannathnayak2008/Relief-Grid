@@ -62,7 +62,12 @@ export default function AgentTrace({ trace = [] }) {
             </div>
             {item.note && (
               <div style={{ fontSize: 13, color: '#1E3A63', marginTop: 4 }}>
-                <strong>Plan / Note:</strong> {item.note}
+                <strong>
+                  {item.noteSource === 'system' || item.agent === 'deterministic_plan_builder'
+                    ? 'System note:'
+                    : 'Plan / Note (Gemini):'}
+                </strong>{' '}
+                {item.note}
               </div>
             )}
             {item.observation && (

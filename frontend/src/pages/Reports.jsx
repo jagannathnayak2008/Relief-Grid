@@ -7,7 +7,6 @@ import {
   listRuns,
 } from '../api';
 import { downloadRunSituationReport } from '../utils/reportExport';
-import SimulatedBadge from '../components/SimulatedBadge';
 import PriorityBadge from '../components/PriorityBadge';
 import ApprovalBanner from '../components/ApprovalBanner';
 import PlanTable from '../components/PlanTable';
@@ -189,7 +188,6 @@ export default function Reports({ onToast }) {
         <div className="page-header">
           <div className="page-title-row">
             <h1 className="page-title">Reports &amp; History</h1>
-            <SimulatedBadge />
           </div>
         </div>
         <Skeleton rows={4} />
@@ -217,7 +215,6 @@ export default function Reports({ onToast }) {
         <div>
           <div className="page-title-row">
             <h1 className="page-title">Reports &amp; History</h1>
-            <SimulatedBadge />
           </div>
           <p className="page-description">
             Inspect persisted agent runs, human approval history, append-only risk-tagged audit events, and run comparisons.
