@@ -3,7 +3,7 @@ import { mockPlanA } from './mock/plan';
 import { buildWhatIfResult, mockWhatIfDefault } from './mock/whatif';
 import { mockAgentTrace } from './mock/trace';
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').trim().replace(/\/+$/, '');
 const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -90,7 +90,7 @@ export async function getHealth() {
       geminiConfigured: false,
     };
   }
-  return requestJson('/api/health', { timeoutMs: 8000 });
+  return requestJson('/api/health', { timeoutMs: 45000 });
 }
 
 /**
