@@ -1,11 +1,12 @@
-import React, { useEffect, useState, useCallback } from 'react';
-import { Eye, Download, RefreshCw, CheckCircle2, XCircle, GitCompare } from 'lucide-react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { Eye, Download, RefreshCw, CheckCircle2, XCircle, GitCompare, ArrowUp } from 'lucide-react';
 import {
   getRun,
   listApprovals,
   listAudit,
   listRuns,
 } from '../api';
+import { usePlan } from '../context/PlanContext';
 import { downloadRunSituationReport } from '../utils/reportExport';
 import PriorityBadge from '../components/PriorityBadge';
 import ApprovalBanner from '../components/ApprovalBanner';
@@ -57,7 +58,10 @@ function buildClientDiff(leftPlan, rightPlan) {
 }
 
 export default function Reports({ onToast }) {
+  const { setLatestRun, setIsSavedRun } = usePlan();
   const [activeTab, setActiveTab] = useState('runs');
+  const detailSectionRef = useRef(null);
+  const runsTopRef = useRef(null);
   const [runs, setRuns] = useState([]);
   const [approvals, setApprovals] = useState([]);
   const [auditEvents, setAuditEvents] = useState([]);
@@ -157,9 +161,15 @@ export default function Reports({ onToast }) {
 
   const handleOpenRun = async (runId) => {
     setDetailLoading(true);
+    requestAnimationFrame(() => {
+      detailSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
     try {
       const full = await getRun(runId);
       setSelectedRun(full);
+      requestAnimationFrame(() => {
+        detailSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
     } catch (err) {
       onToast?.({
         type: 'warning',
@@ -169,6 +179,17 @@ export default function Reports({ onToast }) {
     } finally {
       setDetailLoading(false);
     }
+  };
+
+  const handleLoadIntoWorkspace = (runObj) => {
+    if (!runObj?.plan) return;
+    setLatestRun(runObj);
+    setIsSavedRun(true);
+    onToast?.({
+      type: 'info',
+      title: 'Run loaded into workspace',
+      message: `Loaded ${runObj.run_id} across Agent Control, Demand & Priority, and Resources.`,
+    });
   };
 
   const handleDownloadMarkdown = async (runObj) => {
@@ -259,7 +280,7 @@ export default function Reports({ onToast }) {
             />
           ) : (
             <>
-              <section className="card no-print" style={{ marginBottom: 24 }}>
+              <section ref={runsTopRef} className="card no-print" style={{ marginBottom: 24, scrollMarginTop: 84 }}>
                 <div className="card-header">
                   <div>
                     <h2 className="card-title">Saved Agent Runs</h2>
@@ -309,11 +330,11 @@ export default function Reports({ onToast }) {
                           <td data-label="Action">
                             <button
                               type="button"
-                              className="btn btn-secondary btn-sm"
+                              className={`btn btn-sm ${selectedRun?.run_id === r.id ? 'btn-primary' : 'btn-secondary'}`}
                               onClick={() => handleOpenRun(r.id)}
                             >
                               <Eye size={14} />
-                              <span>Open</span>
+                              <span>{selectedRun?.run_id === r.id ? 'Viewing' : 'Open'}</span>
                             </button>
                           </td>
                         </tr>
@@ -323,28 +344,49 @@ export default function Reports({ onToast }) {
                 </div>
               </section>
 
-              {detailLoading && <Skeleton rows={3} />}
+              <div ref={detailSectionRef} style={{ scrollMarginTop: 84 }}>
+                {detailLoading && <Skeleton rows={3} />}
 
-              {selectedRun && !detailLoading && (
-                <section className="card">
-                  <div className="card-header">
-                    <div>
-                      <h2 className="card-title">
-                        Run {selectedRun.run_id} — {selectedRun.plan?.name}
-                      </h2>
-                      <p className="card-subtitle">
-                        Goal: <strong>{selectedRun.plan?.goal}</strong> · Status: {selectedRun.status}
-                      </p>
+                {selectedRun && !detailLoading && (
+                  <section className="card">
+                    <div className="card-header">
+                      <div>
+                        <h2 className="card-title">
+                          Run {selectedRun.run_id} — {selectedRun.plan?.name || selectedRun.status}
+                        </h2>
+                        <p className="card-subtitle">
+                          Goal: <strong>{selectedRun.plan?.goal || selectedRun.message || 'N/A'}</strong> · Status: {selectedRun.status}
+                        </p>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm no-print"
+                          onClick={() => runsTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                        >
+                          <ArrowUp size={14} />
+                          <span>Back to list</span>
+                        </button>
+                        {selectedRun.plan && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm no-print"
+                            onClick={() => handleLoadIntoWorkspace(selectedRun)}
+                          >
+                            <span>Load into workspace</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm no-print"
+                          onClick={() => handleDownloadMarkdown(selectedRun)}
+                          disabled={!selectedRun.plan}
+                        >
+                          <Download size={14} />
+                          <span>Download situation report (.md)</span>
+                        </button>
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm no-print"
-                      onClick={() => handleDownloadMarkdown(selectedRun)}
-                    >
-                      <Download size={14} />
-                      <span>Download situation report (.md)</span>
-                    </button>
-                  </div>
 
                   {selectedRun.plan && (
                     <ApprovalBanner
@@ -395,6 +437,7 @@ export default function Reports({ onToast }) {
                   <AgentTrace trace={selectedRun.trace || []} />
                 </section>
               )}
+              </div>
             </>
           )}
         </>
