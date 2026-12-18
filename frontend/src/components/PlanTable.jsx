@@ -36,21 +36,21 @@ export default function PlanTable({
               return (
                 <tr key={z.id}>
                   <td data-label="Zone">
-                    <div style={{ fontWeight: 700, color: '#0B1F3A' }}>{z.name}</div>
+                    <div style={{ fontWeight: 700, color: '#0F172A' }}>{z.name}</div>
                     <div style={{ fontSize: 12, color: '#64748B' }}>Rank #{z.rank}</div>
                   </td>
                   <td data-label="Need (W/F/M)">
                     {z.need.water} / {z.need.food} / {z.need.medical}
                   </td>
                   <td data-label="Allocated (W/F/M)">
-                    <strong style={{ color: '#0B1F3A' }}>
+                    <strong style={{ color: '#0F172A' }}>
                       {z.allocated.water} / {z.allocated.food} / {z.allocated.medical}
                     </strong>
                   </td>
                   <td data-label="Shortage (W/F/M)">
                     <span
                       style={{
-                        color: totalShortage > 0 ? '#C62828' : '#2E7D32',
+                        color: totalShortage > 0 ? '#DC2626' : '#16A34A',
                         fontWeight: 600,
                       }}
                     >
@@ -96,12 +96,12 @@ export default function PlanTable({
             const isSelected = selectedZoneId === z.id;
             const barColor =
               z.score >= 85
-                ? '#C62828'
+                ? '#DC2626'
                 : z.score >= 70
-                ? '#E65100'
+                ? '#EA580C'
                 : z.score >= 50
-                ? '#F9A825'
-                : '#2E7D32';
+                ? '#F59E0B'
+                : '#16A34A';
 
             return (
               <tr
@@ -118,7 +118,7 @@ export default function PlanTable({
                   <strong>#{z.rank}</strong>
                 </td>
                 <td data-label="Zone">
-                  <div style={{ fontWeight: 700, color: '#0B1F3A' }}>{z.name}</div>
+                  <div style={{ fontWeight: 700, color: '#0F172A' }}>{z.name}</div>
                 </td>
                 <td data-label="Population">{z.population.toLocaleString()}</td>
                 <td data-label="Severity">

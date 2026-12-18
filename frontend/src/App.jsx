@@ -13,7 +13,16 @@ import WhatIf from './pages/WhatIf';
 import Reports from './pages/Reports';
 
 function AppShell({ mobileOpen, onOpenMobile, onCloseMobile, onToast }) {
-  const { latestRun, backendHealth, isSavedRun, hasSavedRun, loadSavedRun } = usePlan();
+  const {
+    scenario,
+    setScenarioId,
+    fetchScenario,
+    latestRun,
+    backendHealth,
+    isSavedRun,
+    hasSavedRun,
+    loadSavedRun,
+  } = usePlan();
   const activePlan = latestRun?.plan || null;
 
   const handleLoadSaved = () => {
@@ -25,6 +34,12 @@ function AppShell({ mobileOpen, onOpenMobile, onCloseMobile, onToast }) {
         message: 'Restored last saved run from browser storage (labelled Saved run).',
       });
     }
+  };
+
+  const handleSelectScenario = (nextId) => {
+    if (!nextId) return;
+    setScenarioId(nextId);
+    fetchScenario(nextId);
   };
 
   return (
@@ -39,6 +54,10 @@ function AppShell({ mobileOpen, onOpenMobile, onCloseMobile, onToast }) {
           isSavedRun={isSavedRun}
           hasSavedRun={hasSavedRun}
           onLoadSavedRun={handleLoadSaved}
+          scenario={scenario}
+          onSelectScenario={handleSelectScenario}
+          latestRun={latestRun}
+          onToast={onToast}
         />
         <main className="page-container">
           <Outlet />

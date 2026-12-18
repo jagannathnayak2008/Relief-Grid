@@ -52,7 +52,7 @@ export default function DiffTable({ diff = [] }) {
                     </span>
                   )}
                   {!isUp && !isDown && (
-                    <span style={{ color: '#1D5FA8', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <span style={{ color: '#0F766E', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                       <ArrowRight size={15} /> Rerouted
                     </span>
                   )}

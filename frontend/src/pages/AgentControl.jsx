@@ -186,10 +186,10 @@ export default function AgentControl({ onToast }) {
 
       {/* Honest loading state with live elapsed-time counter */}
       {runLoading && (
-        <section className="card" style={{ marginBottom: 20, borderColor: '#93C5FD', background: '#EFF6FF' }}>
+        <section className="card" style={{ marginBottom: 20, borderColor: '#99F6E4', background: '#E6F6F4' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
             <div>
-              <div style={{ fontWeight: 700, color: '#0B1F3A' }}>
+              <div style={{ fontWeight: 700, color: '#0F172A' }}>
                 Running multi-agent pipeline on backend...
               </div>
               <div style={{ fontSize: 13, color: '#475569' }}>
@@ -197,7 +197,7 @@ export default function AgentControl({ onToast }) {
               </div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <strong style={{ fontSize: 16, color: '#1D5FA8' }}>{elapsedSec.toFixed(1)} s</strong>
+              <strong style={{ fontSize: 16, color: '#0F766E' }}>{elapsedSec.toFixed(1)} s</strong>
               <button type="button" className="btn btn-secondary btn-sm" onClick={stopAgentRun}>
                 <Square size={14} />
                 <span>Stop</span>
@@ -268,7 +268,7 @@ export default function AgentControl({ onToast }) {
             <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
               <span
                 className="agent-icon-box"
-                style={{ backgroundColor: '#1D5FA8', width: 44, height: 44 }}
+                style={{ backgroundColor: 'rgba(255,255,255,0.18)', width: 44, height: 44 }}
                 aria-hidden="true"
               >
                 <Cpu size={22} />
@@ -277,7 +277,7 @@ export default function AgentControl({ onToast }) {
                 <div style={{ fontSize: 17, fontWeight: 700 }}>
                   Master Orchestrator · <code>{latestRun.run_id}</code>
                 </div>
-                <div style={{ fontSize: 13, color: '#CBD5E1', marginTop: 2 }}>
+                <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.88)', marginTop: 2 }}>
                   {isSavedRun
                     ? 'Loaded from Saved run (browser localStorage).'
                     : runDurationSec != null
@@ -286,7 +286,7 @@ export default function AgentControl({ onToast }) {
                   {' · '}Status: <strong>{latestRun.status}</strong>
                 </div>
                 {latestRun.step_plan && (
-                  <div style={{ fontSize: 12, color: '#93C5FD', marginTop: 6 }}>
+                  <div style={{ fontSize: 12, color: '#CCFBF1', marginTop: 6 }}>
                     <strong>Step Plan:</strong> {latestRun.step_plan}
                   </div>
                 )}
@@ -359,7 +359,7 @@ export default function AgentControl({ onToast }) {
             <section className="card">
               <div className="card-header">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <CloudRain size={18} color="#1D5FA8" />
+                  <CloudRain size={18} color="#0F766E" />
                   <h2 className="card-title">Weather Context (Open-Meteo)</h2>
                 </div>
                 <PriorityBadge

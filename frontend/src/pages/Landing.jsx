@@ -15,7 +15,7 @@ import SimulatedBadge from '../components/SimulatedBadge';
 const SPECIALISTS = [
   {
     name: 'Disaster Intelligence',
-    color: '#1D5FA8',
+    color: '#0B3C5D',
     icon: Radar,
     summary: 'Maps flood depth gauges, affected zones, shelter capacity, and road closures in real time.',
   },
@@ -27,25 +27,25 @@ const SPECIALISTS = [
   },
   {
     name: 'Priority Assessment',
-    color: '#C62828',
+    color: '#DC2626',
     icon: ShieldAlert,
     summary: 'Ranks affected zones using transparent weighted factors and audits allocation fairness.',
   },
   {
     name: 'Resource Allocation',
-    color: '#E65100',
+    color: '#EA580C',
     icon: PackageCheck,
     summary: 'Distributes limited depot stock across ranked zones while preserving an emergency reserve.',
   },
   {
     name: 'Logistics',
-    color: '#2E7D32',
+    color: '#16A34A',
     icon: Truck,
     summary: 'Plans open convoy corridors, calculates ETAs, and tracks simulated dispatch progress.',
   },
   {
     name: 'Monitoring',
-    color: '#6D28D9',
+    color: '#0F766E',
     icon: Activity,
     summary: 'Event-triggered watchdog that detects disruptions and recomputes contingency plans.',
   },
@@ -98,7 +98,7 @@ export default function Landing() {
           </p>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
-            <Link to="/dashboard" className="btn btn-primary" style={{ padding: '12px 20px', fontSize: 15 }}>
+            <Link to="/dashboard" className="btn btn-hero" style={{ padding: '12px 22px', fontSize: 15 }}>
               <span>Launch dashboard</span>
               <ArrowRight size={17} />
             </Link>
@@ -118,14 +118,14 @@ export default function Landing() {
           }}
         >
           <div>
-            <h2 style={{ margin: 0, fontSize: 22, color: '#0B1F3A' }}>
+            <h2 style={{ margin: 0, fontSize: 22, color: '#0F172A' }}>
               Multi-Agent Relief Architecture
             </h2>
             <p style={{ margin: '4px 0 0 0', fontSize: 14, color: '#475569' }}>
               Six specialist agents guided by the Master Coordinator and gated by authorised human review.
             </p>
           </div>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#1D5FA8', fontWeight: 600 }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#0F766E', fontWeight: 600 }}>
             <ShieldCheck size={17} />
             <span>Human-in-the-loop required</span>
           </div>
@@ -144,7 +144,7 @@ export default function Landing() {
                   >
                     <Icon size={19} />
                   </span>
-                  <h3 style={{ margin: 0, fontSize: 16, color: '#0B1F3A' }}>{agent.name}</h3>
+                  <h3 style={{ margin: 0, fontSize: 16, color: '#0F172A' }}>{agent.name}</h3>
                 </div>
                 <p style={{ margin: 0, fontSize: 14, color: '#475569' }}>{agent.summary}</p>
               </article>

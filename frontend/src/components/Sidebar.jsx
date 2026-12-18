@@ -11,14 +11,31 @@ import {
   X,
 } from 'lucide-react';
 
-export const NAV_ITEMS = [
-  { to: '/dashboard', label: 'Command Dashboard', shortLabel: 'Dashboard', icon: LayoutDashboard },
-  { to: '/agents', label: 'Agent Control Centre', shortLabel: 'Agents', icon: Cpu },
-  { to: '/demand', label: 'Demand & Priority', shortLabel: 'Demand', icon: BarChart3 },
-  { to: '/resources', label: 'Resources & Logistics', shortLabel: 'Resources', icon: Package },
-  { to: '/what-if', label: 'What-if Simulator', shortLabel: 'What-if', icon: SlidersHorizontal },
-  { to: '/reports', label: 'Reports & History', shortLabel: 'Reports', icon: FileText },
+export const NAV_GROUPS = [
+  {
+    group: 'Command',
+    items: [
+      { to: '/dashboard', label: 'Command Dashboard', shortLabel: 'Dashboard', icon: LayoutDashboard },
+      { to: '/agents', label: 'Agent Control Centre', shortLabel: 'Agents', icon: Cpu },
+    ],
+  },
+  {
+    group: 'Analysis',
+    items: [
+      { to: '/demand', label: 'Demand & Priority', shortLabel: 'Demand', icon: BarChart3 },
+      { to: '/resources', label: 'Resources & Logistics', shortLabel: 'Resources', icon: Package },
+      { to: '/what-if', label: 'What-if Simulator', shortLabel: 'What-if', icon: SlidersHorizontal },
+    ],
+  },
+  {
+    group: 'Records',
+    items: [
+      { to: '/reports', label: 'Reports & History', shortLabel: 'Reports', icon: FileText },
+    ],
+  },
 ];
+
+export const NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
 
 export default function Sidebar({ mobileOpen, onCloseMobile }) {
   return (
@@ -37,7 +54,7 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
             </span>
             <div>
               <div className="sidebar-brand-title">ReliefGrid</div>
-              <div className="sidebar-brand-sub">Disaster Intelligence</div>
+              <div className="sidebar-brand-sub">AI Decision Support</div>
             </div>
           </Link>
           {mobileOpen && (
@@ -53,24 +70,29 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
         </div>
 
         <nav className="sidebar-nav">
-          {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
-            <NavLink
-              key={to}
-              to={to}
-              onClick={onCloseMobile}
-              className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
-            >
-              <Icon size={18} aria-hidden="true" />
-              <span>{label}</span>
-            </NavLink>
+          {NAV_GROUPS.map((grp) => (
+            <div key={grp.group} className="sidebar-group">
+              <div className="sidebar-group-label">{grp.group}</div>
+              {grp.items.map(({ to, label, icon: Icon }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  onClick={onCloseMobile}
+                  className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
+                >
+                  <Icon size={18} aria-hidden="true" />
+                  <span>{label}</span>
+                </NavLink>
+              ))}
+            </div>
           ))}
         </nav>
 
         <div className="sidebar-footer">
-          <div style={{ fontWeight: 600, color: '#E2E8F0', marginBottom: 4 }}>
+          <div style={{ fontWeight: 700, color: '#0F172A', marginBottom: 4 }}>
             Human-in-the-loop active
           </div>
-          <div>Illustrative simulation values, not real disaster data.</div>
+          <div>Engine calculates · AI explains · Humans approve.</div>
         </div>
       </aside>
 

@@ -16,14 +16,14 @@ import {
 } from 'lucide-react';
 
 const AGENT_STYLE_MAP = {
-  orchestrator_planner: { label: 'Master Orchestrator (Planner)', color: '#0B1F3A', icon: Cpu },
-  disaster_intelligence_agent: { label: 'Disaster Intelligence', color: '#1D5FA8', icon: Radar },
+  orchestrator_planner: { label: 'Master Orchestrator (Planner)', color: '#0B3C5D', icon: Cpu },
+  disaster_intelligence_agent: { label: 'Disaster Intelligence', color: '#0F766E', icon: Radar },
   demand_agent: { label: 'Demand Prediction', color: '#0284C7', icon: TrendingUp },
-  priority_agent: { label: 'Priority Assessment', color: '#C62828', icon: ShieldAlert },
-  logistics_agent: { label: 'Logistics', color: '#2E7D32', icon: Truck },
-  allocation_agent: { label: 'Resource Allocation', color: '#E65100', icon: PackageCheck },
-  review_agent: { label: 'Review & Monitoring', color: '#6D28D9', icon: Activity },
-  orchestrator_reporter: { label: 'Master Orchestrator (Report)', color: '#0B1F3A', icon: Cpu },
+  priority_agent: { label: 'Priority Assessment', color: '#DC2626', icon: ShieldAlert },
+  logistics_agent: { label: 'Logistics', color: '#16A34A', icon: Truck },
+  allocation_agent: { label: 'Resource Allocation', color: '#EA580C', icon: PackageCheck },
+  review_agent: { label: 'Review & Monitoring', color: '#0F766E', icon: Activity },
+  orchestrator_reporter: { label: 'Master Orchestrator (Report)', color: '#0B3C5D', icon: Cpu },
   deterministic_plan_builder: { label: 'Deterministic Fallback Engine', color: '#475569', icon: Cpu },
 };
 
@@ -72,7 +72,7 @@ export default function AgentCard({ stepItem }) {
             <Icon size={20} />
           </span>
           <div>
-            <div style={{ fontWeight: 700, fontSize: 15, color: '#0B1F3A' }}>
+            <div style={{ fontWeight: 700, fontSize: 15, color: '#0F172A' }}>
               Step {stepItem.step}: {meta.label}
             </div>
             <div style={{ fontSize: 12, color: '#64748B' }}>

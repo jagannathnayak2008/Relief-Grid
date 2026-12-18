@@ -5,8 +5,8 @@ import {
   listApprovals,
   listAudit,
   listRuns,
-  logReportExport,
 } from '../api';
+import { downloadRunSituationReport } from '../utils/reportExport';
 import SimulatedBadge from '../components/SimulatedBadge';
 import PriorityBadge from '../components/PriorityBadge';
 import ApprovalBanner from '../components/ApprovalBanner';
@@ -173,69 +173,13 @@ export default function Reports({ onToast }) {
   };
 
   const handleDownloadMarkdown = async (runObj) => {
-    if (!runObj?.plan) return;
-    const approvalStatus = runObj.approval_state?.latest_decision || 'pending';
-    const approver = runObj.approval_state?.latest_approval?.approver_name || 'N/A';
-    const fairness = runObj.fairness || {};
-    const verification = runObj.verification || {};
-
-    const mdLines = [
-      `# ReliefGrid Situation Report — ${runObj.plan.name}`,
-      '',
-      `> **Notice:** ${runObj.plan.simulationNotice || 'Illustrative simulation values, not real disaster data.'}`,
-      '',
-      `- **Run ID:** \`${runObj.run_id}\``,
-      `- **Scenario:** ${runObj.plan.scenarioId}`,
-      `- **Goal:** ${runObj.plan.goal}`,
-      `- **Generated At:** ${runObj.plan.generatedAt}`,
-      `- **Approval Status:** ${approvalStatus} (Approver: ${approver})`,
-      '',
-      '## Plan Metrics',
-      `- Active Warehouses: ${runObj.plan.metrics?.warehouses ?? 0}`,
-      `- Open Corridors: ${runObj.plan.metrics?.routes ?? 0} / ${runObj.plan.metrics?.totalRoads ?? 0}`,
-      `- Water Inventory: ${runObj.plan.metrics?.waterInventory ?? 0} (Emergency Reserve: ${runObj.plan.metrics?.emergencyReserveWater ?? 0})`,
-      `- Allocated Water: ${runObj.plan.metrics?.totalAllocatedWater ?? 0} (Shortage: ${runObj.plan.metrics?.totalWaterShortage ?? 0})`,
-      '',
-      '## Fairness Summary',
-      `- Min Coverage: ${Math.round((fairness.minCoverage ?? 0) * 100)}%`,
-      `- Average Coverage: ${Math.round((fairness.averageCoverage ?? 0) * 100)}%`,
-      `- Max Coverage: ${Math.round((fairness.maxCoverage ?? 0) * 100)}%`,
-      `- Fairness Gap: ${Math.round((fairness.gap ?? 0) * 100)}%`,
-      '',
-      `## Verification (${verification.passed ? 'PASSED' : 'FAILED'})`,
-      ...(verification.checks || []).map(
-        (c) => `- **${c.name}**: ${c.passed ? 'PASS' : 'FAIL'} — ${c.detail}`
-      ),
-      '',
-      '## Zone Allocations',
-      '| Rank | Zone | Score | Need (W/F/M) | Allocated (W/F/M) | Source | Route | ETA |',
-      '| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |',
-      ...(runObj.plan.zones || []).map(
-        (z) =>
-          `| #${z.rank} | ${z.name} | ${z.score} | ${z.need.water}/${z.need.food}/${z.need.medical} | ${z.allocated.water}/${z.allocated.food}/${z.allocated.medical} | ${z.warehouse} | ${z.route} | ${z.routeOpen && z.etaMinutes != null ? `${z.etaMinutes} min` : 'Inaccessible'} |`
-      ),
-    ];
-
-    const blob = new Blob([mdLines.join('\n')], { type: 'text/markdown;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${runObj.run_id}-situation-report.md`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-
-    try {
-      await logReportExport(runObj.run_id, { actor: 'Ops Commander', format: 'markdown' });
-      loadAll();
-    } catch {
-      // non-fatal
-    }
+    const filename = await downloadRunSituationReport(runObj);
+    if (!filename) return;
+    loadAll();
     onToast?.({
       type: 'success',
       title: 'Markdown report downloaded',
-      message: `Saved ${a.download}`,
+      message: `Saved ${filename}`,
     });
   };
 
@@ -590,7 +534,7 @@ export default function Reports({ onToast }) {
         <section className="card">
           <div className="card-header">
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <GitCompare size={18} color="#1D5FA8" />
+              <GitCompare size={18} color="#0F766E" />
               <h2 className="card-title">Compare Two Runs</h2>
             </div>
           </div>

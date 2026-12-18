@@ -293,10 +293,10 @@ export default function WhatIf({ onToast }) {
       </div>
 
       {agentReplanning && (
-        <section className="card" style={{ marginBottom: 20, borderColor: '#93C5FD', background: '#EFF6FF' }}>
+        <section className="card" style={{ marginBottom: 20, borderColor: '#99F6E4', background: '#E6F6F4' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
             <div>
-              <div style={{ fontWeight: 700, color: '#0B1F3A' }}>
+              <div style={{ fontWeight: 700, color: '#0F172A' }}>
                 {agentStageNote || 'Running multi-agent replanning...'}
               </div>
               <div style={{ fontSize: 13, color: '#475569' }}>
@@ -304,7 +304,7 @@ export default function WhatIf({ onToast }) {
               </div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <strong style={{ fontSize: 16, color: '#1D5FA8' }}>{agentElapsedSec.toFixed(1)} s</strong>
+              <strong style={{ fontSize: 16, color: '#0F766E' }}>{agentElapsedSec.toFixed(1)} s</strong>
               <button type="button" className="btn btn-secondary btn-sm" onClick={handleStopAgentReplan}>
                 <Square size={14} />
                 <span>Stop</span>
@@ -338,7 +338,7 @@ export default function WhatIf({ onToast }) {
         <section className="card">
           <div className="card-header">
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <SlidersHorizontal size={18} color="#1D5FA8" aria-hidden="true" />
+              <SlidersHorizontal size={18} color="#0F766E" aria-hidden="true" />
               <h2 className="card-title">Disruption Controls ({scenario?.id})</h2>
             </div>
           </div>

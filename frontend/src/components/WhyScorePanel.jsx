@@ -12,10 +12,10 @@ import {
 import PriorityBadge from './PriorityBadge';
 
 const WEIGHTS = [
-  { key: 'severity', label: 'Flood Severity', weight: 40, color: '#C62828' },
-  { key: 'population', label: 'Affected Population', weight: 30, color: '#1D5FA8' },
-  { key: 'vulnerability', label: 'Social Vulnerability', weight: 20, color: '#E65100' },
-  { key: 'access', label: 'Access Isolation', weight: 10, color: '#6D28D9' },
+  { key: 'severity', label: 'Flood Severity', weight: 40, color: '#DC2626' },
+  { key: 'population', label: 'Affected Population', weight: 30, color: '#0B3C5D' },
+  { key: 'vulnerability', label: 'Social Vulnerability', weight: 20, color: '#EA580C' },
+  { key: 'access', label: 'Access Isolation', weight: 10, color: '#0F766E' },
 ];
 
 export default function WhyScorePanel({ zone, allZones = [], fairness = null }) {
@@ -149,8 +149,8 @@ export default function WhyScorePanel({ zone, allZones = [], fairness = null }) 
                 <YAxis unit="%" domain={[0, 100]} tick={{ fontSize: 12 }} />
                 <Tooltip formatter={(val) => `${val}%`} />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Bar dataKey="overallCoveragePct" name="Overall coverage (%)" fill="#1D5FA8" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="waterCoveragePct" name="Water coverage (%)" fill="#0284C7" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="overallCoveragePct" name="Overall coverage (%)" fill="#0F766E" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="waterCoveragePct" name="Water coverage (%)" fill="#0B3C5D" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>

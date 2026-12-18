@@ -32,10 +32,10 @@ export default function AgentTrace({ trace = [] }) {
               style={{
                 backgroundColor:
                   status === 'done'
-                    ? '#1D5FA8'
+                    ? '#0F766E'
                     : status === 'retried'
-                    ? '#E65100'
-                    : '#C62828',
+                    ? '#F59E0B'
+                    : '#DC2626',
               }}
               aria-hidden="true"
             />
@@ -48,7 +48,7 @@ export default function AgentTrace({ trace = [] }) {
                 flexWrap: 'wrap',
               }}
             >
-              <div style={{ fontWeight: 700, fontSize: 14, color: '#0B1F3A' }}>
+              <div style={{ fontWeight: 700, fontSize: 14, color: '#0F172A' }}>
                 {item.step}. {item.agent} — <code>{item.tool || 'reasoning'}()</code>
                 {item.review_round ? ` · Round ${item.review_round}` : ''}
               </div>

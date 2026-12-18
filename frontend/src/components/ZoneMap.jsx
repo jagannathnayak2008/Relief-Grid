@@ -12,10 +12,10 @@ import {
 import L from 'leaflet';
 
 const PRIORITY_COLORS = {
-  Critical: '#C62828',
-  High: '#E65100',
-  Medium: '#F9A825',
-  Low: '#2E7D32',
+  Critical: '#DC2626',
+  High: '#EA580C',
+  Medium: '#F59E0B',
+  Low: '#16A34A',
   Neutral: '#64748B',
 };
 
@@ -29,7 +29,7 @@ function createWarehouseIcon(id, active) {
       width:30px;
       height:30px;
       border-radius:8px;
-      background:${active ? '#0B1F3A' : '#64748B'};
+      background:${active ? '#0B3C5D' : '#64748B'};
       color:#FFFFFF;
       font-weight:700;
       font-size:11px;
@@ -113,7 +113,7 @@ export default function ZoneMap({ scenario, planZones = null }) {
                 key={road.id}
                 positions={[fromPos, toPos]}
                 pathOptions={{
-                  color: road.open ? '#64748B' : '#C62828',
+                  color: road.open ? '#64748B' : '#DC2626',
                   weight: road.open ? 3 : 3.5,
                   opacity: road.open ? 0.8 : 0.9,
                   dashArray: road.open ? undefined : '8, 8',
@@ -203,19 +203,19 @@ export default function ZoneMap({ scenario, planZones = null }) {
 
       <div className="map-legend">
         <span className="map-legend-item">
-          <span className="legend-dot" style={{ background: '#C62828' }} />
+          <span className="legend-dot" style={{ background: '#DC2626' }} />
           Critical zone
         </span>
         <span className="map-legend-item">
-          <span className="legend-dot" style={{ background: '#E65100' }} />
+          <span className="legend-dot" style={{ background: '#EA580C' }} />
           High / Medium-High zone
         </span>
         <span className="map-legend-item">
-          <span className="legend-dot" style={{ background: '#F9A825' }} />
+          <span className="legend-dot" style={{ background: '#F59E0B' }} />
           Medium zone
         </span>
         <span className="map-legend-item">
-          <span className="legend-dot" style={{ background: '#2E7D32' }} />
+          <span className="legend-dot" style={{ background: '#16A34A' }} />
           Low zone
         </span>
         <span className="map-legend-item">

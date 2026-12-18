@@ -12,7 +12,7 @@ export default function EmptyState({
     return (
       <div className="error-state" role="alert">
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-          <AlertCircle size={22} color="#C62828" style={{ flexShrink: 0, marginTop: 2 }} />
+          <AlertCircle size={22} color="#DC2626" style={{ flexShrink: 0, marginTop: 2 }} />
           <div>
             <div style={{ fontWeight: 700, color: '#991B1B', fontSize: 15 }}>{title}</div>
             <div style={{ fontSize: 13, color: '#7F1D1D', marginTop: 2 }}>{description}</div>
@@ -34,9 +34,9 @@ export default function EmptyState({
         style={{
           width: 44,
           height: 44,
-          borderRadius: 10,
-          background: '#EBF3FC',
-          color: '#1D5FA8',
+          borderRadius: 12,
+          background: '#E6F6F4',
+          color: '#0F766E',
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -45,7 +45,7 @@ export default function EmptyState({
       >
         <Inbox size={22} />
       </div>
-      <h3 style={{ margin: '0 0 6px 0', fontSize: 16, color: '#0B1F3A' }}>{title}</h3>
+      <h3 style={{ margin: '0 0 6px 0', fontSize: 16, color: '#0F172A' }}>{title}</h3>
       <p style={{ margin: '0 auto 16px auto', maxWidth: 420, fontSize: 14, color: '#475569' }}>
         {description}
       </p>

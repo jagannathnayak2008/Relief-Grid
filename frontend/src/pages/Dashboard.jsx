@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Users,
@@ -7,7 +7,19 @@ import {
   Warehouse,
   Play,
   RefreshCw,
+  CloudRain,
+  BarChart3,
 } from 'lucide-react';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  Legend,
+  CartesianGrid,
+} from 'recharts';
 import { usePlan } from '../context/PlanContext';
 import SimulatedBadge from '../components/SimulatedBadge';
 import StatCard from '../components/StatCard';
@@ -16,6 +28,31 @@ import PriorityBadge from '../components/PriorityBadge';
 import ApprovalBanner from '../components/ApprovalBanner';
 import Skeleton from '../components/Skeleton';
 import EmptyState from '../components/EmptyState';
+
+function ReliefGridHeroGraphic() {
+  return (
+    <svg
+      width="220"
+      height="136"
+      viewBox="0 0 220 136"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      <rect x="8" y="8" width="204" height="120" rx="18" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.2)" />
+      <path d="M24 96C52 72 78 106 108 76C136 48 164 68 194 42" stroke="#99F6E4" strokeWidth="2.5" strokeLinecap="round" />
+      <path d="M24 110C58 92 88 118 122 92C150 70 176 84 196 66" stroke="rgba(255,255,255,0.35)" strokeWidth="2" strokeDasharray="5 5" strokeLinecap="round" />
+      <line x1="48" y1="42" x2="108" y2="76" stroke="rgba(255,255,255,0.4)" strokeWidth="1.5" />
+      <line x1="108" y1="76" x2="164" y2="38" stroke="rgba(255,255,255,0.4)" strokeWidth="1.5" />
+      <circle cx="48" cy="42" r="10" fill="#FDE68A" fillOpacity="0.92" />
+      <circle cx="48" cy="42" r="16" stroke="#FDE68A" strokeOpacity="0.35" strokeWidth="2" />
+      <circle cx="108" cy="76" r="11" fill="#FFFFFF" fillOpacity="0.95" />
+      <circle cx="108" cy="76" r="18" stroke="#99F6E4" strokeOpacity="0.45" strokeWidth="2" />
+      <circle cx="164" cy="38" r="9" fill="#99F6E4" />
+      <circle cx="164" cy="38" r="15" stroke="#FFFFFF" strokeOpacity="0.35" strokeWidth="2" />
+    </svg>
+  );
+}
 
 export default function Dashboard({ onToast }) {
   const navigate = useNavigate();
@@ -32,6 +69,8 @@ export default function Dashboard({ onToast }) {
     runLoading,
     startAgentRun,
   } = usePlan();
+
+  const [resourceMetric, setResourceMetric] = useState('water');
 
   const handleScenarioChange = (e) => {
     const nextId = e.target.value;
@@ -124,6 +163,13 @@ export default function Dashboard({ onToast }) {
     0
   );
   const availableScenarios = scenario.availableScenarios || [];
+  const weather = latestRun?.weather;
+
+  const chartData = (activePlan?.zones || []).map((z) => ({
+    zone: `Zone ${z.id}`,
+    need: z.need?.[resourceMetric] ?? 0,
+    allocated: z.allocated?.[resourceMetric] ?? 0,
+  }));
 
   return (
     <div>
@@ -134,7 +180,7 @@ export default function Dashboard({ onToast }) {
             <SimulatedBadge />
           </div>
           <p className="page-description">
-            Disaster Intelligence synthesises flood severity, population exposure, warehouse stock, and road access across {scenario.basinName}. Updated: {scenario.updatedAt}.
+            {scenario.basinName} · Updated: {scenario.updatedAt}
           </p>
         </div>
 
@@ -143,7 +189,7 @@ export default function Dashboard({ onToast }) {
             <select
               aria-label="Select simulated disaster scenario"
               className="select-input"
-              style={{ width: 'auto', minWidth: 230 }}
+              style={{ width: 'auto', minWidth: 220 }}
               value={scenario.id}
               onChange={handleScenarioChange}
             >
@@ -163,42 +209,47 @@ export default function Dashboard({ onToast }) {
             <RefreshCw size={15} />
             <span>Refresh</span>
           </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={handleGeneratePlan}
-            disabled={runLoading}
-          >
-            <Play size={16} />
-            <span>{runLoading ? 'Running agents...' : 'Generate plan'}</span>
-          </button>
         </div>
       </div>
 
-      <section className="card" style={{ marginBottom: 20 }}>
-        <label htmlFor="dashboard-goal-input" className="control-label">
-          Operator Goal (Plain Language)
-        </label>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <input
-            id="dashboard-goal-input"
-            type="text"
-            className="select-input"
-            style={{ flex: 1, minWidth: 240 }}
-            value={goalText}
-            onChange={(e) => setGoalText(e.target.value)}
-            maxLength={500}
-            placeholder="Prepare a relief plan for the flood"
-          />
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={handleGeneratePlan}
-            disabled={runLoading}
-          >
-            <Play size={15} />
-            <span>{runLoading ? 'Starting...' : 'Generate plan'}</span>
-          </button>
+      {/* Gradient Hero Welcome Banner with Goal Input + Generate Plan */}
+      <section className="hero-banner" aria-label="Mission goal and plan generator">
+        <div>
+          <SimulatedBadge dark label="AI Command · Simulated Scenario" />
+          <h2 className="hero-banner__title">
+            Coordinate flood relief with deterministic precision.
+          </h2>
+          <p className="hero-banner__sub">
+            The engine calculates every demand, route, allocation and safety check; specialist AI agents review and explain the plan before human sign-off.
+          </p>
+
+          <div className="hero-goal-form">
+            <label htmlFor="dashboard-goal-input" className="sr-only">
+              Operator Goal (Plain Language)
+            </label>
+            <input
+              id="dashboard-goal-input"
+              type="text"
+              className="hero-goal-input"
+              value={goalText}
+              onChange={(e) => setGoalText(e.target.value)}
+              maxLength={500}
+              placeholder="Prepare a relief plan for the flood"
+            />
+            <button
+              type="button"
+              className="btn btn-hero"
+              onClick={handleGeneratePlan}
+              disabled={runLoading}
+            >
+              <Play size={16} />
+              <span>{runLoading ? 'Running agents...' : 'Generate plan'}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="hero-banner__graphic">
+          <ReliefGridHeroGraphic />
         </div>
       </section>
 
@@ -210,42 +261,40 @@ export default function Dashboard({ onToast }) {
         />
       )}
 
+      {/* Four Pastel Stat Cards */}
       <div className="stats-grid">
         <StatCard
+          tone="blue"
           label="Affected population"
           value={totalPop.toLocaleString()}
           hint={`Across ${scenario.zones.length} flood zones (simulated)`}
           icon={Users}
-          iconBg="#EBF3FC"
-          iconColor="#1D5FA8"
         />
         <StatCard
+          tone="amber"
           label="Zones affected"
           value={scenario.zones.length}
           hint={`${criticalZones} Critical · ${highZones} High · ${mediumZones} Medium`}
           icon={MapPin}
-          iconBg="#FFF3E0"
-          iconColor="#E65100"
         />
         <StatCard
+          tone="rose"
           label="Critical & high alerts"
           value={criticalAlerts}
           hint={`${scenario.alerts.length} total situation alerts`}
           icon={AlertTriangle}
-          iconBg="#FDECEA"
-          iconColor="#C62828"
         />
         <StatCard
+          tone="teal"
           label="Warehouses active"
           value={`${activeWarehousesList.length} / ${scenario.warehouses.length}`}
           hint={`${totalActiveWater.toLocaleString()} active water units available`}
           icon={Warehouse}
-          iconBg="#E8F5E9"
-          iconColor="#2E7D32"
         />
       </div>
 
-      <div className="two-col-grid">
+      {/* Map + Alerts + Live Signals */}
+      <div className="two-col-grid" style={{ marginBottom: 24 }}>
         <section className="card">
           <div className="card-header">
             <div>
@@ -260,35 +309,118 @@ export default function Dashboard({ onToast }) {
           <ZoneMap scenario={scenario} planZones={activePlan?.zones} />
         </section>
 
-        <section className="card">
-          <div className="card-header">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <section className="card">
+            <div className="card-header">
+              <div>
+                <h2 className="card-title">Incoming Situation Alerts</h2>
+                <p className="card-subtitle">{scenario.simulationNotice}</p>
+              </div>
+            </div>
+
+            {scenario.alerts.length === 0 ? (
+              <EmptyState
+                title="No active alerts"
+                description="All monitored gauges and routes are operating within normal thresholds."
+              />
+            ) : (
+              <div className="alert-list">
+                {scenario.alerts.map((alert) => (
+                  <article key={alert.id} className="alert-item">
+                    <div className="alert-item__top">
+                      <PriorityBadge level={alert.severity} />
+                      <span className="alert-item__time">{alert.timestamp}</span>
+                    </div>
+                    <h3 className="alert-item__title">{alert.title}</h3>
+                    <p className="alert-item__detail">{alert.detail}</p>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {weather && (
+            <section className="card">
+              <div className="card-header" style={{ marginBottom: 10 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <CloudRain size={18} color="#0F766E" aria-hidden="true" />
+                  <h2 className="card-title">Live Signals (Open-Meteo)</h2>
+                </div>
+                <PriorityBadge
+                  level={weather.available ? 'Low' : 'Medium'}
+                  label={weather.available ? 'Live context' : 'Unavailable'}
+                />
+              </div>
+              {weather.available ? (
+                <div style={{ fontSize: 13, color: '#475569', lineHeight: 1.65 }}>
+                  <div>
+                    Precipitation: <strong style={{ color: '#0F172A' }}>{weather.precipitationMm} mm</strong> · Rain:{' '}
+                    <strong style={{ color: '#0F172A' }}>{weather.rainMm} mm</strong> · Wind:{' '}
+                    <strong style={{ color: '#0F172A' }}>{weather.windSpeedKmh} km/h</strong>
+                  </div>
+                  <div style={{ marginTop: 4, fontSize: 12 }}>
+                    {weather.contextNote || 'Live weather is background context only; flood scenario is simulated.'}
+                  </div>
+                </div>
+              ) : (
+                <p style={{ margin: 0, fontSize: 13, color: '#64748B' }}>
+                  Live weather unavailable; planning continued using simulated gauges.
+                </p>
+              )}
+            </section>
+          )}
+        </div>
+      </div>
+
+      {/* Need vs Allocated by Zone Chart Panel */}
+      <section className="card">
+        <div className="card-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <BarChart3 size={18} color="#0F766E" aria-hidden="true" />
             <div>
-              <h2 className="card-title">Incoming Situation Alerts</h2>
-              <p className="card-subtitle">{scenario.simulationNotice}</p>
+              <h2 className="card-title">Need vs Allocated by zone</h2>
+              <p className="card-subtitle">
+                Compare 48-hour predicted need against verified allocated supply per zone.
+              </p>
             </div>
           </div>
 
-          {scenario.alerts.length === 0 ? (
-            <EmptyState
-              title="No active alerts"
-              description="All monitored gauges and routes are operating within normal thresholds."
-            />
-          ) : (
-            <div className="alert-list">
-              {scenario.alerts.map((alert) => (
-                <article key={alert.id} className="alert-item">
-                  <div className="alert-item__top">
-                    <PriorityBadge level={alert.severity} />
-                    <span className="alert-item__time">{alert.timestamp}</span>
-                  </div>
-                  <h3 className="alert-item__title">{alert.title}</h3>
-                  <p className="alert-item__detail">{alert.detail}</p>
-                </article>
-              ))}
-            </div>
-          )}
-        </section>
-      </div>
+          <select
+            aria-label="Resource metric for chart"
+            className="select-input"
+            style={{ width: 'auto', minWidth: 140 }}
+            value={resourceMetric}
+            onChange={(e) => setResourceMetric(e.target.value)}
+          >
+            <option value="water">Water</option>
+            <option value="food">Food</option>
+            <option value="medical">Medical</option>
+          </select>
+        </div>
+
+        {!chartData.length ? (
+          <EmptyState
+            title="No plan yet, generate one"
+            description="Generate an agent plan above to compare Need vs Allocated quantities across every zone."
+            actionLabel="Generate plan"
+            onAction={handleGeneratePlan}
+          />
+        ) : (
+          <div style={{ width: '100%', height: 280 }}>
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={chartData} margin={{ top: 8, right: 12, left: -8, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                <XAxis dataKey="zone" tick={{ fontSize: 12, fill: '#475569' }} />
+                <YAxis tick={{ fontSize: 12, fill: '#475569' }} />
+                <Tooltip />
+                <Legend wrapperStyle={{ fontSize: 12 }} />
+                <Bar dataKey="need" name="Predicted need" fill="#94A3B8" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="allocated" name="Allocated" fill="#0F766E" radius={[6, 6, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

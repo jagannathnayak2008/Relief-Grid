@@ -455,7 +455,7 @@ export default function ResourcesLogistics({ onToast }) {
             <article key={wh.id} className="card">
               <div className="card-header" style={{ marginBottom: 10 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <Warehouse size={18} color="#1D5FA8" aria-hidden="true" />
+                  <Warehouse size={18} color="#0F766E" aria-hidden="true" />
                   <h2 className="card-title" style={{ fontSize: 15 }}>{wh.name}</h2>
                 </div>
                 <PriorityBadge
@@ -496,11 +496,11 @@ export default function ResourcesLogistics({ onToast }) {
       <div className="equal-two-col" style={{ marginBottom: 24 }}>
         <section className="card">
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-            <div className="stat-card__icon" style={{ background: '#EBF3FC', color: '#1D5FA8' }}>
+            <div className="stat-card__icon" style={{ background: '#E6F6F4', color: '#0F766E' }}>
               <Shield size={20} />
             </div>
             <div style={{ flex: 1 }}>
-              <div style={{ fontWeight: 700, color: '#0B1F3A' }}>
+              <div style={{ fontWeight: 700, color: '#0F172A' }}>
                 Emergency Reserve: {reserveWater} water units ({reservePct}% of {totalInventoryWater})
               </div>
               <p style={{ margin: '4px 0 10px 0', fontSize: 13, color: '#475569' }}>
@@ -510,7 +510,7 @@ export default function ResourcesLogistics({ onToast }) {
               <div className="score-bar-track" style={{ height: 10 }}>
                 <div
                   className="score-bar-fill"
-                  style={{ width: `${Math.min(100, reservePct * 3)}%`, backgroundColor: '#1D5FA8' }}
+                  style={{ width: `${Math.min(100, reservePct * 3)}%`, backgroundColor: '#0F766E' }}
                 />
               </div>
             </div>
@@ -606,8 +606,8 @@ export default function ResourcesLogistics({ onToast }) {
                 <YAxis tick={{ fontSize: 12 }} />
                 <Tooltip />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Bar dataKey="need" name="Predicted need" fill="#94A3B8" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="allocated" name="Allocated" fill="#1D5FA8" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="need" name="Predicted need" fill="#94A3B8" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="allocated" name="Allocated" fill="#0F766E" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>

@@ -1,7 +1,25 @@
 import React from 'react';
-import { Menu, Server, UserCheck, History } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import {
+  Menu,
+  ArrowLeft,
+  ChevronRight,
+  Download,
+  History,
+  Server,
+} from 'lucide-react';
 import SimulatedBadge from './SimulatedBadge';
 import { isMockMode } from '../api';
+import { downloadRunSituationReport } from '../utils/reportExport';
+
+const BREADCRUMB_MAP = {
+  '/dashboard': ['Command', 'Dashboard'],
+  '/agents': ['Command', 'Agent Control Centre'],
+  '/demand': ['Analysis', 'Demand & Priority'],
+  '/resources': ['Analysis', 'Resources & Logistics'],
+  '/what-if': ['Analysis', 'What-if Simulator'],
+  '/reports': ['Records', 'Reports & History'],
+};
 
 export default function Header({
   onOpenMobileMenu,
@@ -11,10 +29,30 @@ export default function Header({
   isSavedRun = false,
   hasSavedRun = false,
   onLoadSavedRun,
+  scenario,
+  onSelectScenario,
+  latestRun,
+  onToast,
 }) {
+  const location = useLocation();
+  const navigate = useNavigate();
   const apiConnected = backendHealth?.status === 'ok';
   const apiChecking = backendHealth?.checking;
   const mockActive = isMockMode();
+  const [groupLabel, pageLabel] = BREADCRUMB_MAP[location.pathname] || ['ReliefGrid', 'Workspace'];
+  const availableScenarios = scenario?.availableScenarios || [];
+
+  const handleDownloadReport = async () => {
+    if (!latestRun?.plan) return;
+    const filename = await downloadRunSituationReport(latestRun);
+    if (filename) {
+      onToast?.({
+        type: 'success',
+        title: 'Situation report downloaded',
+        message: `Saved ${filename}`,
+      });
+    }
+  };
 
   return (
     <header className="top-header">
@@ -27,54 +65,95 @@ export default function Header({
         >
           <Menu size={18} />
         </button>
-        <div className="header-tagline">
-          From disaster information to intelligent action.
-        </div>
+
+        <button
+          type="button"
+          className="header-pill header-pill--btn"
+          onClick={() => navigate(-1)}
+          aria-label="Go back"
+          title="Back to previous page"
+        >
+          <ArrowLeft size={14} aria-hidden="true" />
+          <span className="header-desktop-only">Back</span>
+        </button>
+
+        <nav className="header-breadcrumb" aria-label="Breadcrumb">
+          <span>{groupLabel}</span>
+          <ChevronRight size={14} aria-hidden="true" />
+          <strong>{pageLabel}</strong>
+        </nav>
       </div>
 
       <div className="header-actions">
-        {mockActive && (
+        {availableScenarios.length > 0 && onSelectScenario && (
+          <select
+            aria-label="Select simulated scenario"
+            className="select-input header-desktop-only"
+            style={{ width: 'auto', minWidth: 190, padding: '5px 10px', fontSize: 12 }}
+            value={scenario?.id || ''}
+            onChange={(e) => onSelectScenario(e.target.value)}
+          >
+            {availableScenarios.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.title}
+              </option>
+            ))}
+          </select>
+        )}
+
+        <button
+          type="button"
+          className="header-pill header-pill--btn"
+          onClick={handleDownloadReport}
+          disabled={!latestRun?.plan}
+          title={
+            latestRun?.plan
+              ? 'Download situation report (.md) from current run'
+              : 'Generate or load an agent run first to download a report'
+          }
+        >
+          <Download size={13} aria-hidden="true" />
+          <span className="header-desktop-only">Download situation report</span>
+        </button>
+
+        {mockActive ? (
           <span
+            className="header-pill"
             style={{
-              fontSize: 12,
-              fontWeight: 600,
-              color: '#FDE68A',
-              background: '#78350F',
-              border: '1px solid #B45309',
-              padding: '4px 10px',
-              borderRadius: 999,
-              whiteSpace: 'nowrap',
+              color: '#92400E',
+              background: '#FEF3C7',
+              borderColor: '#F59E0B',
             }}
           >
             Sample data
+          </span>
+        ) : (
+          <span
+            className="header-pill header-desktop-only"
+            style={{
+              color: '#0F766E',
+              background: '#E6F6F4',
+              borderColor: '#99F6E4',
+            }}
+          >
+            Live data
           </span>
         )}
 
         {hasSavedRun && onLoadSavedRun && (
           <button
             type="button"
+            className="header-pill header-pill--btn"
             onClick={onLoadSavedRun}
             title="Restore last successful run from browser storage"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5,
-              fontSize: 12,
-              color: '#E2E8F0',
-              background: '#122B4E',
-              border: '1px solid #2A4D7F',
-              padding: '4px 10px',
-              borderRadius: 999,
-              cursor: 'pointer',
-              whiteSpace: 'nowrap',
-            }}
           >
-            <History size={12} aria-hidden="true" />
-            <span>Load last saved run</span>
+            <History size={13} aria-hidden="true" />
+            <span className="header-desktop-only">Load last saved run</span>
           </button>
         )}
 
         <span
+          className="header-pill"
           title={
             apiChecking
               ? 'Checking FastAPI backend health'
@@ -83,18 +162,9 @@ export default function Header({
               : backendHealth?.error || 'Backend unreachable'
           }
           style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 6,
-            fontSize: 12,
-            color: apiConnected ? '#A7F3D0' : apiChecking ? '#CBD5E1' : '#FECACA',
-            background: '#122B4E',
-            border: `1px solid ${
-              apiConnected ? 'rgba(52, 211, 153, 0.35)' : apiChecking ? '#1E3A63' : 'rgba(248, 113, 113, 0.45)'
-            }`,
-            padding: '4px 10px',
-            borderRadius: 999,
-            whiteSpace: 'nowrap',
+            color: apiConnected ? '#15803D' : apiChecking ? '#475569' : '#DC2626',
+            background: apiConnected ? '#E8F5E9' : apiChecking ? '#F8FAFC' : '#FDEBEC',
+            borderColor: apiConnected ? '#86EFAC' : apiChecking ? '#CBD5E1' : '#FECACA',
           }}
         >
           <Server size={12} aria-hidden="true" />
@@ -109,14 +179,11 @@ export default function Header({
 
         {activePlanName && (
           <span
+            className="header-pill header-desktop-only"
             style={{
-              fontSize: 12,
-              color: isSavedRun ? '#FDE68A' : '#CBD5E1',
-              background: '#122B4E',
-              border: `1px solid ${isSavedRun ? '#B45309' : '#1E3A63'}`,
-              padding: '4px 10px',
-              borderRadius: 999,
-              whiteSpace: 'nowrap',
+              color: isSavedRun ? '#92400E' : '#0B3C5D',
+              background: isSavedRun ? '#FEF3C7' : '#E8F0FE',
+              borderColor: isSavedRun ? '#F59E0B' : '#BFDBFE',
             }}
           >
             {isSavedRun ? 'Saved run · ' : ''}
@@ -124,22 +191,12 @@ export default function Header({
           </span>
         )}
 
-        <span
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 5,
-            fontSize: 12,
-            color: '#CBD5E1',
-            whiteSpace: 'nowrap',
-          }}
-          className="header-tagline"
-        >
-          <UserCheck size={13} aria-hidden="true" />
+        <SimulatedBadge />
+
+        <span className="header-pill header-desktop-only" title="Authorised human operator role">
+          <span className="header-avatar" aria-hidden="true">OC</span>
           <span>Ops Commander</span>
         </span>
-
-        <SimulatedBadge dark />
       </div>
     </header>
   );
