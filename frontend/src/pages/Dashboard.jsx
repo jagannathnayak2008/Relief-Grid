@@ -164,6 +164,7 @@ export default function Dashboard({ onToast }) {
   );
   const availableScenarios = scenario.availableScenarios || [];
   const weather = latestRun?.weather;
+  const riverDischarge = latestRun?.river_discharge;
 
   const chartData = (activePlan?.zones || []).map((z) => ({
     zone: `Zone ${z.id}`,
@@ -358,8 +359,21 @@ export default function Dashboard({ onToast }) {
                     <strong style={{ color: '#0F172A' }}>{weather.rainMm} mm</strong> · Wind:{' '}
                     <strong style={{ color: '#0F172A' }}>{weather.windSpeedKmh} km/h</strong>
                   </div>
+                  {riverDischarge?.available && riverDischarge?.data && (
+                    <div style={{ marginTop: 4 }}>
+                      River discharge:{' '}
+                      <strong style={{ color: '#0F172A' }}>
+                        {riverDischarge.data.todayDischarge ?? 'N/A'} {riverDischarge.data.unit}
+                      </strong>{' '}
+                      (7d peak:{' '}
+                      <strong style={{ color: '#0F172A' }}>
+                        {riverDischarge.data.peak7DayDischarge ?? 'N/A'} {riverDischarge.data.unit}
+                      </strong>
+                      )
+                    </div>
+                  )}
                   <div style={{ marginTop: 4, fontSize: 12 }}>
-                    {weather.contextNote || 'Live weather is background context only; flood scenario is simulated.'}
+                    {weather.contextNote || 'Live weather & river discharge are background context only; flood scenario is simulated.'}
                   </div>
                 </div>
               ) : (

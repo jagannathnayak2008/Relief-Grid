@@ -12,8 +12,10 @@ from app.agents.tools import (
     approve_plan_and_exit_loop,
     calculate_resource_demand,
     calculate_zone_priorities,
+    clear_river_discharge_cache,
     find_available_routes,
     get_disaster_scenario,
+    get_river_discharge,
     get_weather_context,
     verify_relief_plan,
 )
@@ -164,6 +166,7 @@ def test_gemini_failure_retries_and_returns_degraded_fallback():
         patch("app.agents.pipeline.get_settings", return_value=fake_settings),
         patch("app.agents.pipeline._execute_adk_once", mock_exec),
         patch("app.agents.pipeline.get_weather_context", return_value={"available": False, "error": "offline"}),
+        patch("app.agents.pipeline.get_river_discharge", return_value={"available": False, "source": "open-meteo-flood", "fetched_at": "2026-12-18T10:00:00Z", "error": "offline"}),
     ):
         res = asyncio.run(run_agent_pipeline("scn-kestrel-flood-01", "Prepare flood plan"))
         assert mock_exec.call_count == 3  # initial + 2 retries
@@ -217,6 +220,7 @@ def test_agent_run_and_get_run_endpoints_and_deterministic_plan_preserved():
         patch("app.agents.pipeline.get_settings", return_value=no_gemini_settings),
         patch("app.db.run_store.get_supabase_client", return_value=None),
         patch("app.agents.pipeline.get_weather_context", return_value={"available": True, "source": "open-meteo", "rainMm": 1.2}),
+        patch("app.agents.pipeline.get_river_discharge", return_value={"available": True, "source": "open-meteo-flood", "fetched_at": "2026-12-18T10:00:00Z", "data": {"todayDischarge": 17.66, "peak7DayDischarge": 21.39, "unit": "m³/s"}}),
     ):
         run_resp = client.post(
             "/api/agent/run",
@@ -360,3 +364,80 @@ def test_approval_banner_separates_run_and_approval_status():
     assert "return 'rejected'" in src
     assert "return 'revoked'" in src
     assert "return 'dispatched'" in src
+
+
+def test_river_discharge_tool_success_cache_timeout_and_failure():
+    clear_river_discharge_cache()
+    ctx = _fake_tool_context()
+    ok_resp = MagicMock()
+    ok_resp.json.return_value = {
+        "daily_units": {"time": "iso8601", "river_discharge": "m³/s"},
+        "daily": {
+            "time": ["2026-12-18", "2026-12-19", "2026-12-20"],
+            "river_discharge": [17.66, 21.39, 19.7],
+        },
+    }
+    ok_resp.raise_for_status.return_value = None
+
+    with patch("app.agents.tools.httpx.Client") as mock_cls:
+        get_mock = mock_cls.return_value.__enter__.return_value.get
+        get_mock.return_value = ok_resp
+        res1 = get_river_discharge(3.195, 101.69, ctx)
+        assert res1["available"] is True
+        assert res1["source"] == "open-meteo-flood"
+        assert res1["fetched_at"]
+        assert res1["data"]["todayDischarge"] == 17.66
+        assert res1["data"]["peak7DayDischarge"] == 21.39
+        assert res1["data"]["cached"] is False
+        assert get_mock.call_count == 1
+
+        # Second call for same coordinate hits 15-minute cache without hitting HTTP
+        res2 = get_river_discharge(3.195, 101.69, ctx)
+        assert res2["available"] is True
+        assert res2["data"]["cached"] is True
+        assert get_mock.call_count == 1
+
+    # Timeout -> retries once (total 2 HTTP attempts) and returns available=False
+    clear_river_discharge_cache()
+    with patch("app.agents.tools.httpx.Client") as mock_cls:
+        get_mock = mock_cls.return_value.__enter__.return_value.get
+        get_mock.side_effect = httpx.ReadTimeout("flood api timed out")
+        res_timeout = get_river_discharge(3.195, 101.69, ctx)
+        assert get_mock.call_count == 2
+        assert res_timeout["available"] is False
+        assert res_timeout["source"] == "open-meteo-flood"
+        assert "timed out" in res_timeout["error"]
+
+    # Generic HTTP/network failure -> 2 attempts, never crashes
+    clear_river_discharge_cache()
+    with patch("app.agents.tools.httpx.Client") as mock_cls:
+        get_mock = mock_cls.return_value.__enter__.return_value.get
+        get_mock.side_effect = RuntimeError("Flood API DNS failure")
+        res_fail = get_river_discharge(3.195, 101.69, ctx)
+        assert get_mock.call_count == 2
+        assert res_fail["available"] is False
+        assert "DNS failure" in res_fail["error"]
+
+
+def test_pipeline_succeeds_and_allocations_unchanged_when_river_discharge_fails():
+    fake_settings = SimpleNamespace(is_gemini_configured=False, gemini_model="gemini-3.5-flash-lite", gemini_thinking_budget=0)
+    with (
+        patch("app.agents.pipeline.get_settings", return_value=fake_settings),
+        patch("app.db.run_store.get_supabase_client", return_value=None),
+        patch("app.agents.pipeline.get_weather_context", return_value={"available": True, "source": "open-meteo", "rainMm": 0.1}),
+        patch("app.agents.pipeline.get_river_discharge", return_value={"available": False, "source": "open-meteo-flood", "fetched_at": "2026-12-18T10:00:00Z", "error": "timeout"}),
+    ):
+        res_fail = asyncio.run(run_agent_pipeline("scn-kestrel-flood-01", "Prepare flood plan"))
+
+    with (
+        patch("app.agents.pipeline.get_settings", return_value=fake_settings),
+        patch("app.db.run_store.get_supabase_client", return_value=None),
+        patch("app.agents.pipeline.get_weather_context", return_value={"available": True, "source": "open-meteo", "rainMm": 0.1}),
+        patch("app.agents.pipeline.get_river_discharge", return_value={"available": True, "source": "open-meteo-flood", "fetched_at": "2026-12-18T10:00:00Z", "data": {"todayDischarge": 999.9, "peak7DayDischarge": 1200.0, "unit": "m³/s"}}),
+    ):
+        res_ok = asyncio.run(run_agent_pipeline("scn-kestrel-flood-01", "Prepare flood plan"))
+
+    assert res_fail["verification"]["passed"] is True
+    assert res_fail["river_discharge"]["available"] is False
+    assert res_fail["plan"]["metrics"] == res_ok["plan"]["metrics"]
+    assert any(t["tool"] == "get_river_discharge" and t["status"] == "failed" for t in res_fail["trace"])

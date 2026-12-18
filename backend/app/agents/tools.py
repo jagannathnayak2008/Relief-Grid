@@ -1,6 +1,9 @@
 """Typed Google ADK function tools backed by deterministic ReliefGrid engines and Open-Meteo."""
 
-from typing import Any, Dict, List
+import copy
+import time
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Tuple
 import httpx
 from google.adk.tools import ToolContext
 
@@ -14,6 +17,14 @@ from app.engines.scoring_engine import calculate_zone_priorities as engine_prior
 from app.engines.verification_engine import verify_relief_plan as engine_verify
 
 OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
+OPEN_METEO_FLOOD_URL = "https://flood-api.open-meteo.com/v1/flood"
+RIVER_CACHE_TTL_SECONDS = 15 * 60
+_RIVER_DISCHARGE_CACHE: Dict[Tuple[float, float], Tuple[float, Dict[str, Any]]] = {}
+
+
+def clear_river_discharge_cache() -> None:
+    """Clear cached Open-Meteo Flood API river discharge responses (primarily for tests)."""
+    _RIVER_DISCHARGE_CACHE.clear()
 
 
 def get_disaster_scenario(scenario_id: str, tool_context: ToolContext) -> Dict[str, Any]:
@@ -125,6 +136,108 @@ def get_weather_context(
         "attempts": 2,
     }
     tool_context.state["weather"] = fallback
+    return fallback
+
+
+def get_river_discharge(
+    latitude: float,
+    longitude: float,
+    tool_context: ToolContext,
+) -> Dict[str, Any]:
+    """Fetch live river discharge context from Open-Meteo Flood API (5s timeout, 1 retry, 15-min cache).
+
+    Values are live background context only and must never modify simulated flood scenario data
+    or deterministic engine inputs.
+
+    Args:
+        latitude: Basin centre latitude in decimal degrees.
+        longitude: Basin centre longitude in decimal degrees.
+        tool_context: ADK tool context storing `river_discharge` in session state.
+
+    Returns:
+        Dict with `{available, source, fetched_at, data}` on success or `{available, source, fetched_at, error}` on failure.
+    """
+    lat = max(-90.0, min(90.0, float(latitude)))
+    lng = max(-180.0, min(180.0, float(longitude)))
+    cache_key = (round(lat, 4), round(lng, 4))
+
+    cached_entry = _RIVER_DISCHARGE_CACHE.get(cache_key)
+    if cached_entry is not None:
+        cached_at_mono, cached_payload = cached_entry
+        if (time.monotonic() - cached_at_mono) < RIVER_CACHE_TTL_SECONDS:
+            result = copy.deepcopy(cached_payload)
+            if isinstance(result.get("data"), dict):
+                result["data"]["cached"] = True
+            tool_context.state["river_discharge"] = result
+            return result
+
+    last_error = ""
+    for attempt in range(2):  # initial attempt + 1 retry
+        fetched_at = datetime.now(timezone.utc).isoformat()
+        try:
+            with httpx.Client(timeout=5.0) as client:
+                resp = client.get(
+                    OPEN_METEO_FLOOD_URL,
+                    params={
+                        "latitude": lat,
+                        "longitude": lng,
+                        "daily": "river_discharge",
+                    },
+                )
+                resp.raise_for_status()
+                payload = resp.json()
+                daily = payload.get("daily") or {}
+                times = list(daily.get("time") or [])
+                values = list(daily.get("river_discharge") or [])
+                units = (payload.get("daily_units") or {}).get("river_discharge", "m³/s")
+
+                numeric_pairs = [
+                    (times[i] if i < len(times) else None, float(v))
+                    for i, v in enumerate(values[:7])
+                    if v is not None
+                ]
+                peak_date, peak_val = (
+                    max(numeric_pairs, key=lambda pair: pair[1])
+                    if numeric_pairs
+                    else (None, None)
+                )
+                today_val = float(values[0]) if values and values[0] is not None else None
+                today_date = times[0] if times else None
+
+                result = {
+                    "available": True,
+                    "source": "open-meteo-flood",
+                    "fetched_at": fetched_at,
+                    "data": {
+                        "latitude": lat,
+                        "longitude": lng,
+                        "unit": units,
+                        "todayDate": today_date,
+                        "todayDischarge": today_val,
+                        "peak7DayDischarge": peak_val,
+                        "peak7DayDate": peak_date,
+                        "daysCount": len(values),
+                        "cached": False,
+                        "attempts": attempt + 1,
+                        "contextNote": (
+                            "Live Open-Meteo river discharge is background context only, "
+                            "not part of the simulated flood scenario or engine calculations."
+                        ),
+                    },
+                }
+                _RIVER_DISCHARGE_CACHE[cache_key] = (time.monotonic(), copy.deepcopy(result))
+                tool_context.state["river_discharge"] = result
+                return result
+        except Exception as exc:
+            last_error = str(exc)
+
+    fallback = {
+        "available": False,
+        "source": "open-meteo-flood",
+        "fetched_at": datetime.now(timezone.utc).isoformat(),
+        "error": last_error,
+    }
+    tool_context.state["river_discharge"] = fallback
     return fallback
 
 

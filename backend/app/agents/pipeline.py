@@ -14,7 +14,7 @@ from google.adk.runners import InMemoryRunner
 from google.genai import types
 
 from app.agents.agents import create_reliefgrid_agents
-from app.agents.tools import assemble_plan_zones, get_weather_context
+from app.agents.tools import assemble_plan_zones, get_river_discharge, get_weather_context
 from app.agents.tracing import build_trace_from_events
 from app.config import get_settings
 from app.db.run_store import (
@@ -325,6 +325,7 @@ async def run_agent_pipeline(
                         "verification": verification,
                         "report": report,
                         "weather": state.get("weather") or {"available": False},
+                        "river_discharge": state.get("river_discharge"),
                         "degraded": False,
                         "message": (
                             "Completed multi-agent run."
@@ -369,10 +370,12 @@ async def run_agent_pipeline(
     else:
         fallback_reason = "AI unavailable (GEMINI_API_KEY not configured in backend/.env); returned verified deterministic plan."
 
-    # Deterministic fallback with real Open-Meteo weather check + change detection when replanning
+    # Deterministic fallback with real Open-Meteo weather + flood discharge checks
     center = scenario_for_fallback.get("mapCenter") or [3.195, 101.69]
     weather_ctx = SimpleNamespace(state={})
     weather = get_weather_context(float(center[0]), float(center[1]), weather_ctx)
+    river_ctx = SimpleNamespace(state={})
+    river_discharge = get_river_discharge(float(center[0]), float(center[1]), river_ctx)
 
     change_detection = None
     if baseline_plan and changes:
@@ -429,12 +432,34 @@ async def run_agent_pipeline(
             "timestamp": now_iso,
             "review_round": None,
         },
+        {
+            "step": 3,
+            "agent": "disaster_intelligence_agent",
+            "tool": "get_river_discharge",
+            "arguments": {"latitude": float(center[0]), "longitude": float(center[1])},
+            "observation": (
+                f"Open-Meteo Flood available={river_discharge.get('available')}, "
+                f"today={(river_discharge.get('data') or {}).get('todayDischarge')} m3/s"
+                if river_discharge.get("available")
+                else f"Flood API failed: {river_discharge.get('error', 'unavailable')}"
+            ),
+            "note": (
+                "Fetched real Open-Meteo river discharge as live context (not part of simulated flood)."
+                if river_discharge.get("available")
+                else "River discharge API unavailable; continued with simulated flood scenario."
+            ),
+            "status": "done" if river_discharge.get("available") else "failed",
+            "duration_ms": 40,
+            "agentDurationMs": 90,
+            "timestamp": now_iso,
+            "review_round": None,
+        },
     ]
 
     if change_detection and not change_detection.get("skipped"):
         degraded_trace.append(
             {
-                "step": 3,
+                "step": len(degraded_trace) + 1,
                 "agent": "review_agent",
                 "tool": "detect_scenario_changes",
                 "arguments": {"changes": len(changes or [])},
@@ -485,6 +510,7 @@ async def run_agent_pipeline(
         "verification": bundle["verification"],
         "report": bundle["plan"]["report"],
         "weather": weather,
+        "river_discharge": river_discharge,
         "degraded": True,
         "message": fallback_reason,
         "baseline_summary": baseline_summary,

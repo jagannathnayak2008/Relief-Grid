@@ -112,6 +112,7 @@ export default function AgentControl({ onToast }) {
   const visibleTrace = trace.slice(0, visibleCount || trace.length);
   const reviewRounds = latestRun?.review_rounds || [];
   const weather = latestRun?.weather;
+  const riverDischarge = latestRun?.river_discharge;
   const retrySteps = trace.filter((t) => t.status === 'retried').length;
   const failedSteps = trace.filter((t) => t.status === 'failed').length;
 
@@ -372,6 +373,29 @@ export default function AgentControl({ onToast }) {
                   <div>Observed at: <strong>{weather.observedAt}</strong></div>
                   <div>Precipitation: <strong>{weather.precipitationMm} mm</strong> · Rain: <strong>{weather.rainMm} mm</strong></div>
                   <div>Wind speed: <strong>{weather.windSpeedKmh} km/h</strong> · Coordinates: ({weather.latitude}, {weather.longitude})</div>
+                  {riverDischarge && (
+                    <div style={{ marginTop: 6, paddingTop: 6, borderTop: '1px solid #E2E8F0' }}>
+                      {riverDischarge.available && riverDischarge.data ? (
+                        <div>
+                          River discharge (Open-Meteo Flood):{' '}
+                          <strong>
+                            {riverDischarge.data.todayDischarge ?? 'N/A'} {riverDischarge.data.unit}
+                          </strong>{' '}
+                          · 7-day peak:{' '}
+                          <strong>
+                            {riverDischarge.data.peak7DayDischarge ?? 'N/A'} {riverDischarge.data.unit}
+                          </strong>
+                          <div style={{ fontSize: 12, color: '#64748B' }}>
+                            Live context only; not part of simulated flood scenario.
+                          </div>
+                        </div>
+                      ) : (
+                        <div style={{ fontSize: 12, color: '#64748B' }}>
+                          River discharge API unavailable ({riverDischarge.error || 'offline'}).
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div style={{ fontSize: 13, color: '#64748B' }}>

@@ -268,6 +268,7 @@ class AgentRunResponse(BaseModel):
     verification: VerificationResult
     report: str
     weather: Dict[str, Any]
+    river_discharge: Optional[Dict[str, Any]] = None
     degraded: bool
     message: str = ""
     baseline_summary: Optional[Dict[str, Any]] = None

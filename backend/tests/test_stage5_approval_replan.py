@@ -23,6 +23,7 @@ def _isolate_stage5_from_live_network():
     with (
         patch("app.agents.pipeline.get_settings", return_value=no_gemini),
         patch("app.db.run_store.get_supabase_client", return_value=None),
+        patch("app.agents.pipeline.get_river_discharge", return_value={"available": True, "source": "open-meteo-flood", "fetched_at": "2026-12-18T10:00:00Z", "data": {"todayDischarge": 17.66, "peak7DayDischarge": 21.39, "unit": "m³/s"}}),
     ):
         yield
 
